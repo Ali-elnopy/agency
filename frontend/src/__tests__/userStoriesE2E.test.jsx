@@ -104,21 +104,25 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
     expect(document.body.textContent).toContain('Elena Vance Updated');
     expect(document.body.textContent).toContain('+20 100 555 1234');
 
-    // Create New Brand with email + strong password
+    // Create New Brand with email only (password is auto-generated)
     window.go('brands');
     window.view(false);
     window.act('brands', null, 'new');
+    expect(document.querySelector('.dlg [data-f="password"]')).toBeNull();
     document.querySelector('.dlg [data-f="name"]').value = 'Velvet Roasters';
     document.querySelector('.dlg [data-f="industry"]').value = 'Food & Beverage';
     document.querySelector('.dlg [data-f="status"]').value = 'ACTIVE';
     document.querySelector('.dlg [data-f="email"]').value = 'owner@velvetroasters.com';
-    document.querySelector('.dlg [data-f="password"]').value = 'VelvetPass123!';
     window.save('brands', null);
     expect(window.D.brands.rows.some((b) => b.name === 'Velvet Roasters')).toBe(true);
+    const velvetPw = window.S._lastGeneratedCredentials?.password;
+    expect(velvetPw).toBeTruthy();
+    expect(document.querySelector('[data-generated-password]')?.value).toBe(velvetPw);
+    window.closeM();
 
-    // Log out and log in as the new brand
+    // Log out and log in as the new brand using the auto-generated password
     window.logout();
-    loginAs('owner@velvetroasters.com', 'VelvetPass123!');
+    loginAs('owner@velvetroasters.com', velvetPw);
     await vi.waitFor(() => {
       expect(window.S.authed).toBe(true);
       expect(window.S.role).toBe('client');
@@ -132,7 +136,7 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
   });
 
   it('3. Client submits onboarding -> AM notified -> AM can generate Brand Brief ONCE from client answers (blocked before onboarding)', async () => {
-    // 1. Admin creates a brand with its own client credentials
+    // 1. Admin creates a brand with email only (auto-generated client password)
     loginAs('elena@agency-clean.co', 'Admin123456!');
     await vi.waitFor(() => expect(window.S.role).toBe('admin'));
     window.go('brands');
@@ -142,8 +146,10 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
     document.querySelector('.dlg [data-f="industry"]').value = 'Food & Beverage';
     document.querySelector('.dlg [data-f="status"]').value = 'ACTIVE';
     document.querySelector('.dlg [data-f="email"]').value = 'client@cedarbrew.com';
-    document.querySelector('.dlg [data-f="password"]').value = 'CedarPass123!';
     window.save('brands', null);
+    const cedarPw = window.S._lastGeneratedCredentials?.password;
+    expect(cedarPw).toBeTruthy();
+    window.closeM();
 
     // 2. AM tries to generate brief BEFORE client submits onboarding -> MUST be blocked!
     window.logout();
@@ -159,7 +165,7 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
 
     // 3. Client logs in, answers onboarding questions, and submits -> AM is notified
     window.logout();
-    loginAs('client@cedarbrew.com', 'CedarPass123!');
+    loginAs('client@cedarbrew.com', cedarPw);
     await vi.waitFor(() => expect(window.S.clientBrand).toBe('Cedar Brew'));
     window.OB.cat = 'Food';
     window.OB.act = 'Cafe';
@@ -1933,5 +1939,662 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
     expect(item.pub.status).toBe('PUBLISHED');
     expect(calls.some((c) => c.url.endsWith('/publishing') && c.method === 'PATCH')).toBe(false);
     window.closeM();
+  });
+
+  it('35. Online Onboarding -> AM Notification -> Generate Brief flow uses real backend shapes (categories, requires_subtype, typed answers, ONBOARDING_SUBMITTED)', async () => {
+    const calls = [];
+    let onboardingSubmitted = false;
+    const savedAnswers = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, opts = {}) => {
+        const path = String(url).replace(/^\/api(\/v1)?/, '');
+        const method = opts.method || 'GET';
+        const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body;
+        calls.push({ method, path, body });
+
+        if (path === '/auth/login' && body?.email === 'sara@safi.com') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'client-jwt',
+                refreshToken: 'client-ref',
+                user: { id: 10, fullName: 'Sara Safi', email: 'sara@safi.com', isActive: true, role: { name: 'CLIENT' }, clientBrand: { id: 300, name: 'Safi Coffee' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/login' && body?.email === 'omar@agency-clean.co') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'am-jwt',
+                refreshToken: 'am-ref',
+                user: { id: 20, fullName: 'Omar Haddad', email: 'omar@agency-clean.co', isActive: true, role: { name: 'ACCOUNT_MANAGER' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/me') {
+          const isClient = opts.headers?.Authorization === 'Bearer client-jwt';
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: isClient
+                ? { id: 10, fullName: 'Sara Safi', email: 'sara@safi.com', role: { name: 'CLIENT' } }
+                : { id: 20, fullName: 'Omar Haddad', email: 'omar@agency-clean.co', role: { name: 'ACCOUNT_MANAGER' } },
+            }),
+          };
+        }
+        if (path === '/brands') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 300,
+                  name: 'Safi Coffee',
+                  industry: 'Food & Beverage',
+                  status: 'active',
+                  accountManager: { fullName: 'Omar Haddad' },
+                  client: { fullName: 'Sara Safi', email: 'sara@safi.com' },
+                  onboarding: onboardingSubmitted
+                    ? { id: 50, status: 'SUBMITTED', mainCategory: 'FOOD', activityType: 'CAFE', submittedAt: '2026-11-28T16:00:00Z' }
+                    : null,
+                },
+              ],
+            }),
+          };
+        }
+        if (path === '/client-onboarding/categories') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                categories: [
+                  {
+                    code: 'FOOD',
+                    label: 'مطاعم وكافيهات',
+                    requires_subtype: true,
+                    subtypes: [{ code: 'CAFE', label: 'كافيه', composition: 'CAFE' }],
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        if (path === '/client-onboarding/me') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { brand: { id: 300, name: 'Safi Coffee' }, onboarding: null } }) };
+        }
+        if (path === '/client-onboarding/selection' && method === 'PUT') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 50, mainCategory: body.mainCategory, activityType: body.activityType, status: 'DRAFT' } }) };
+        }
+        if (path.startsWith('/client-onboarding/template')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                mainCategory: 'FOOD',
+                activityType: 'CAFE',
+                sections: [
+                  {
+                    code: 'SEC1',
+                    title: 'معلومات النشاط',
+                    questions: [
+                      { code: 'Q_NATURE', label: 'طبيعة النشاط', type: 'textarea', required: false },
+                      { code: 'Q_PLATS', label: 'المنصات', type: 'multi_select', required: false, options: ['إنستجرام', 'تيك توك'] },
+                      { code: 'Q_PRIO', label: 'الأولوية', type: 'single_select', required: false, options: ['زيادة المبيعات', 'انتشار البراند'] },
+                    ],
+                  },
+                ],
+              },
+            }),
+          };
+        }
+        if (path === '/client-onboarding/answers' && method === 'PUT') {
+          savedAnswers.push(...(body?.answers || []));
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 50, answers: savedAnswers } }) };
+        }
+        if (path === '/client-onboarding/submit' && method === 'POST') {
+          onboardingSubmitted = true;
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 50, status: 'SUBMITTED' } }) };
+        }
+        if (path === '/client-onboarding/brand/300') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                brand: { id: 300, name: 'Safi Coffee' },
+                onboarding: onboardingSubmitted ? { id: 50, status: 'SUBMITTED', mainCategory: 'FOOD', activityType: 'CAFE' } : null,
+                questionsAndAnswers: [
+                  { section: 'معلومات النشاط', question: 'طبيعة النشاط', code: 'Q_NATURE', answer: 'كافيه مختص' },
+                ],
+              },
+            }),
+          };
+        }
+        if (path === '/notifications') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: onboardingSubmitted
+                ? [
+                    {
+                      id: 901,
+                      type: 'ONBOARDING_SUBMITTED',
+                      title: 'New onboarding submitted',
+                      message: 'Sara Safi submitted the onboarding form for Safi Coffee.',
+                      data: { brandId: 300, brandName: 'Safi Coffee', onboardingId: 50 },
+                      isRead: false,
+                      createdAt: '2026-11-28T16:05:00Z',
+                    },
+                  ]
+                : [],
+            }),
+          };
+        }
+        if (path === '/brand-briefs/300/generate' && method === 'POST') {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: {
+                id: 77,
+                version: 1,
+                status: 'GENERATED',
+                generatedAt: '2026-11-28T16:10:00Z',
+                onboarding: { brandId: 300, brand: { id: 300, name: 'Safi Coffee' } },
+                content: {
+                  brandOverview: { clientInformation: ['Safi Coffee'], aiAnalysis: ['تحليل البراند'], recommendations: ['توصية'] },
+                },
+              },
+            }),
+          };
+        }
+        if (path === '/brand-briefs') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { briefs: [], total: 0 } }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) };
+      }),
+    );
+
+    // 1. Client logs in, picks FOOD -> CAFE, answers typed questions, and submits
+    loginAs('sara@safi.com', 'Client123456!');
+    await vi.waitFor(() => expect(calls.some((c) => c.path === '/client-onboarding/categories')).toBe(true));
+
+    window.go('onboarding');
+    window.view(false);
+    window.OB.cat = 'FOOD';
+    window.OB.act = 'CAFE';
+    await window.obSelectCategory();
+
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/client-onboarding/selection' && c.body?.mainCategory === 'FOOD' && c.body?.activityType === 'CAFE')).toBe(true);
+    expect(window.OB.step).toBe('form');
+
+    window.OB.a.Q_NATURE = 'كافيه مختص';
+    window.toggleObMulti('Q_PLATS', 'إنستجرام', true);
+    window.OB.a.Q_PRIO = 'زيادة المبيعات';
+    await window.obSubmit();
+    await window.obFinish();
+
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/client-onboarding/answers')).toBe(true);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/client-onboarding/submit')).toBe(true);
+    expect(window.OB.submitted).toBe(true);
+
+    // 2. Account Manager logs in -> receives notification -> opens Brand Brief -> generates brief!
+    window.logout();
+    loginAs('omar@agency-clean.co', 'Manager123456!');
+    await vi.waitFor(() => {
+      expect(window.S.role).toBe('am');
+      expect(window.D.notifications.rows.some((n) => n.type === 'ONBOARDING_SUBMITTED')).toBe(true);
+    });
+
+    window.go('notifications');
+    window.view(false);
+    expect(document.getElementById('view')?.textContent || '').toContain('Sara Safi submitted the onboarding form for Safi Coffee.');
+
+    const obNotifIdx = window.D.notifications.rows.findIndex((n) => n.type === 'ONBOARDING_SUBMITTED');
+    window.nview(obNotifIdx);
+    expect(window.S.page).toBe('brands');
+    expect(window.S.brand).toBe('Safi Coffee');
+    expect(window.S.sub).toBe('brief');
+    window.view(false);
+    expect(document.getElementById('view')?.textContent || '').toContain('Generate brief');
+
+    await window.gen();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/brand-briefs/300/generate')).toBe(true);
+    expect(window.D.briefs.rows.some((b) => b.brandId === 'Safi Coffee' && b._id === 77)).toBe(true);
+  });
+
+  it('36. Online Add Brand & Add User send email only (no password input) and display backend auto-generated password', async () => {
+    const calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, opts = {}) => {
+        const path = String(url).replace(/^\/api(\/v1)?/, '');
+        const method = opts.method || 'GET';
+        const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body;
+        calls.push({ method, path, body });
+
+        if (path === '/auth/login') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'admin-jwt',
+                refreshToken: 'admin-ref',
+                user: { id: 1, fullName: 'Elena Vance', email: 'elena@agency-clean.co', isActive: true, role: { name: 'ADMIN' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/me') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 1, fullName: 'Elena Vance', email: 'elena@agency-clean.co', role: { name: 'ADMIN' } } }) };
+        }
+        if (path === '/users' && method === 'POST') {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: { id: 501, fullName: body.fullName, email: body.email, invitationSent: false },
+            }),
+          };
+        }
+        if (path === '/brands' && method === 'POST') {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: {
+                brand: { id: 601, name: body.name, status: 'active' },
+                clientTemporaryPassword: 'AutoBrand!4321z',
+                temporaryPassword: 'AutoBrand!4321z',
+                invitationSent: false,
+              },
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) };
+      }),
+    );
+
+    loginAs('elena@agency-clean.co', 'Admin123456!');
+    await vi.waitFor(() => {
+      expect(window.S.authed).toBe(true);
+      expect(window.getApiToken()).toBe('admin-jwt');
+    });
+
+    // 1. Add User without password input -> backend generates password & UI displays it
+    window.go('users');
+    window.view(false);
+    window.act('users', null, 'new');
+    expect(document.querySelector('.dlg [data-f="password"]')).toBeNull();
+    document.querySelector('.dlg [data-f="fullName"]').value = 'Nadia Hassan';
+    document.querySelector('.dlg [data-f="email"]').value = 'nadia@agency-clean.co';
+    const roleSel = document.querySelector('.dlg [data-f="roleId"]');
+    roleSel.value = 'Account Manager';
+    window.roleCh(roleSel);
+    window.save('users', null);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-generated-password]')?.value?.length).toBeGreaterThanOrEqual(12);
+    });
+    const userCall = calls.find((c) => c.method === 'POST' && c.path === '/users');
+    expect(userCall).toBeTruthy();
+    expect(userCall.body.email).toBe('nadia@agency-clean.co');
+    expect(userCall.body.password).toBe(document.querySelector('[data-generated-password]')?.value);
+    window.closeM();
+
+    // 2. Add Brand without password input -> backend generates client password & UI displays it
+    window.go('brands');
+    window.view(false);
+    window.act('brands', null, 'new');
+    expect(document.querySelector('.dlg [data-f="password"]')).toBeNull();
+    document.querySelector('.dlg [data-f="name"]').value = 'Oasis Studio';
+    document.querySelector('.dlg [data-f="industry"]').value = 'Design';
+    document.querySelector('.dlg [data-f="status"]').value = 'ACTIVE';
+    document.querySelector('.dlg [data-f="email"]').value = 'client@oasis.co';
+    window.save('brands', null);
+
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-generated-password]')?.value).toBe('AutoBrand!4321z');
+    });
+    const brandCall = calls.find((c) => c.method === 'POST' && c.path === '/brands');
+    expect(brandCall).toBeTruthy();
+    expect(brandCall.body.client).toEqual({ fullName: 'Oasis Studio', email: 'client@oasis.co' });
+    window.closeM();
+  });
+
+  it('37. AM Approve Brief keeps brief & all 7 AI sections visible (even when backend approve DTO omits brandName/content) and Content Creator sees approved brief to start Strategy', async () => {
+    const calls = [];
+    let briefStatus = 'GENERATED';
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, opts = {}) => {
+        const path = String(url).replace(/^\/api(\/v1)?/, '');
+        const method = opts.method || 'GET';
+        const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body;
+        calls.push({ method, path, body });
+
+        if (path === '/auth/login' && body?.email === 'omar@agency-clean.co') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'am-jwt-37',
+                refreshToken: 'am-ref-37',
+                user: { id: 20, fullName: 'Omar Haddad', email: 'omar@agency-clean.co', isActive: true, role: { name: 'ACCOUNT_MANAGER' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/login' && body?.email === 'lina@agency-clean.co') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'cc-jwt-37',
+                refreshToken: 'cc-ref-37',
+                user: { id: 30, fullName: 'Lina Aziz', email: 'lina@agency-clean.co', isActive: true, role: { name: 'EMPLOYEE' }, jobTitle: { name: 'Content Creator' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/me') {
+          const isCc = opts.headers?.Authorization === 'Bearer cc-jwt-37';
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: isCc
+                ? { id: 30, fullName: 'Lina Aziz', email: 'lina@agency-clean.co', role: { name: 'EMPLOYEE' }, jobTitle: { name: 'Content Creator' } }
+                : { id: 20, fullName: 'Omar Haddad', email: 'omar@agency-clean.co', role: { name: 'ACCOUNT_MANAGER' } },
+            }),
+          };
+        }
+        if (path === '/brands') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: [{ id: 50, name: 'Safi Coffee', industry: 'Food & Beverage', status: 'active', accountManager: { fullName: 'Omar Haddad' } }],
+            }),
+          };
+        }
+        if (path === '/brand-briefs' && method === 'GET') {
+          const isCc = opts.headers?.Authorization === 'Bearer cc-jwt-37';
+          if (isCc) {
+            return { ok: false, status: 403, json: async () => ({ success: false, message: 'You cannot read Brand Briefs.' }) };
+          }
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { briefs: [], total: 0 } }) };
+        }
+        if (path === '/brand-briefs/50/generate' && method === 'POST') {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: {
+                id: 88,
+                onboardingId: 12,
+                version: 1,
+                status: 'GENERATED',
+                generatedAt: '2026-11-28T18:00:00Z',
+                sourceSnapshot: {
+                  brand: { id: 50, name: 'Safi Coffee' },
+                  questionsAndAnswers: [{ section: 'Brand Info', question: 'Nature', answer: 'Specialty cafe' }],
+                },
+                content: {
+                  brandOverview: { clientInformation: ['Safi Coffee specialty cafe'], aiAnalysis: ['Strong niche'], recommendations: ['Highlight beans'] },
+                  targetAudience: { clientInformation: ['Coffee lovers'], aiAnalysis: ['Urban youth'], recommendations: ['Reels'] },
+                  brandGoals: { clientInformation: ['Grow sales'], aiAnalysis: ['Conversion focus'], recommendations: ['Offers'] },
+                },
+              },
+            }),
+          };
+        }
+        if (path === '/brand-briefs/88/approve' && method === 'POST') {
+          briefStatus = 'APPROVED';
+          // Exact untouched backend toBriefDto(updated) shape: brandId & brandName are empty strings, no 7 sections!
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                id: 'brief-88',
+                serverId: 88,
+                onboardingId: 12,
+                brandId: '',
+                brandName: '',
+                version: 1,
+                status: 'approved',
+                backendStatus: 'APPROVED',
+                objectives: [],
+                targetAudience: { clientInformation: ['Coffee lovers'], aiAnalysis: ['Urban youth'], recommendations: ['Reels'] },
+                competitors: '',
+                toneOfVoice: '',
+                suggestedQuestions: [],
+                sections: null,
+                notes: '',
+                approvedBy: 'Omar Haddad',
+                approvedAt: '2026-11-28T18:05:00Z',
+              },
+            }),
+          };
+        }
+        if (path === '/brand-briefs/88' && method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                id: 'brief-88',
+                serverId: 88,
+                onboardingId: 12,
+                brandId: '50',
+                brandName: 'Safi Coffee',
+                version: 1,
+                status: briefStatus === 'APPROVED' ? 'approved' : 'draft',
+                backendStatus: briefStatus,
+                approvedBy: 'Omar Haddad',
+                approvedAt: '2026-11-28T18:05:00Z',
+              },
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) };
+      }),
+    );
+
+    // 1. AM logs in, generates brief for Safi Coffee, then approves it
+    loginAs('omar@agency-clean.co', 'Manager123456!');
+    await vi.waitFor(() => expect(window.D.brands.rows.some((b) => b.name === 'Safi Coffee')).toBe(true));
+    window.S.page = 'brands';
+    window.S.brand = 'Safi Coffee';
+    window.S.sub = 'brief';
+    await window.gen();
+
+    const briefIdx = window.D.briefs.rows.findIndex((b) => b._id === 88);
+    expect(briefIdx).toBeGreaterThanOrEqual(0);
+    await window.D.briefs.run('ap', window.D.briefs.rows[briefIdx]);
+
+    // Brief MUST NOT disappear from the brand's list or lose its 7 AI sections!
+    const approvedBrief = window.D.briefs.rows.find((b) => b._id === 88);
+    expect(approvedBrief).toBeTruthy();
+    expect(approvedBrief.status).toBe('APPROVED');
+    expect(approvedBrief.brandId).toBe('Safi Coffee');
+    expect(approvedBrief.content.brandOverview.clientInformation).toContain('Safi Coffee specialty cafe');
+    expect(approvedBrief.content.brandGoals.clientInformation).toContain('Grow sales');
+    window.view(false);
+    expect(document.getElementById('view')?.textContent || '').toContain('Safi Coffee');
+    expect(document.getElementById('view')?.textContent || '').toContain('Approved');
+
+    // 2. Content Creator logs in -> GET /brand-briefs returns 403 -> frontend verifies via GET /brand-briefs/88
+    window.logout();
+    loginAs('lina@agency-clean.co', 'Creator123456!');
+    await vi.waitFor(() => {
+      expect(window.S.role).toBe('cc');
+      expect(window.D.briefs.rows.some((b) => b._id === 88 && b.status === 'APPROVED')).toBe(true);
+    });
+
+    // Content Creator opens Safi Coffee -> Brand Brief and sees the approved brief + Start Content Strategy button
+    window.S.page = 'brands';
+    window.S.brand = 'Safi Coffee';
+    window.S.sub = 'brief';
+    window.view(false);
+    expect(document.getElementById('view')?.textContent || '').toContain('Safi Coffee');
+
+    const ccIdx = window.D.briefs.rows.findIndex((b) => b._id === 88);
+    window.act('briefs', ccIdx, 'view');
+    window.view(false);
+    const detailText = document.getElementById('view')?.textContent || '';
+    expect(detailText).toContain('Safi Coffee specialty cafe');
+    expect(detailText).toContain('Start Content Strategy');
+
+    // Content Creator opens Content Strategy and sees the approved brief linked
+    window.S.det = null;
+    window.S.sub = 'strategy';
+    window.view(false);
+    expect(document.getElementById('view')?.textContent || '').toContain('Linked brief: v1 · APPROVED');
+  });
+
+  it('38. Client Strategy file visibility: hydrates newest PENDING_CLIENT strategy, fetches PDF via GET /strategies/:id/versions/:versionId/file, renders inline iframe & Preview modal, and supports Download + Approve', async () => {
+    const calls = [];
+    if (!URL.createObjectURL) URL.createObjectURL = vi.fn(() => 'blob:mock-strategy-pdf');
+    else vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-strategy-pdf');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, opts = {}) => {
+        const path = String(url).replace(/^\/api(\/v1)?/, '');
+        const method = opts.method || 'GET';
+        calls.push({ method, path, auth: opts.headers?.Authorization || '' });
+
+        if (path === '/auth/login') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                accessToken: 'client-jwt-38',
+                refreshToken: 'client-ref-38',
+                user: { id: 10, fullName: 'Sara Safi', email: 'sara@safi.com', isActive: true, role: { name: 'CLIENT' }, clientBrand: { id: 50, name: 'Safi Coffee' } },
+              },
+            }),
+          };
+        }
+        if (path === '/auth/me') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 10, fullName: 'Sara Safi', email: 'sara@safi.com', role: { name: 'CLIENT' } } }) };
+        }
+        if (path === '/brands') {
+          return { ok: true, status: 200, json: async () => ({ success: true, data: { brands: [{ id: 50, name: 'Safi Coffee', industry: 'Food & Beverage', status: 'active' }] } }) };
+        }
+        if (path === '/strategies' && method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: {
+                strategies: [
+                  {
+                    id: 15,
+                    brandId: 50,
+                    title: 'Safi Coffee Strategy',
+                    status: 'PENDING_CLIENT',
+                    updatedAt: '2026-11-28T19:00:00Z',
+                    brand: { id: 50, name: 'Safi Coffee' },
+                    versions: [
+                      { id: 42, version: 2, fileName: 'safi-q1-strategy.pdf', createdAt: '2026-11-28T19:00:00Z', uploadedBy: { fullName: 'Lina Aziz' }, feedback: [], approvals: [] },
+                      { id: 41, version: 1, fileName: 'safi-draft.pdf', createdAt: '2026-11-27T12:00:00Z', uploadedBy: { fullName: 'Lina Aziz' }, feedback: [], approvals: [] },
+                    ],
+                  },
+                ],
+                total: 1,
+              },
+            }),
+          };
+        }
+        if (path === '/strategies/15/versions/42/file' && method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            blob: async () => new Blob(['%PDF-1.4 mock'], { type: 'application/pdf' }),
+          };
+        }
+        if (path === '/strategies/15/versions/42/approve' && method === 'POST') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ success: true, data: { strategyStatus: 'APPROVED' } }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) };
+      }),
+    );
+
+    loginAs('sara@safi.com', 'Client123456!');
+    await vi.waitFor(() => {
+      expect(window.S.role).toBe('client');
+      expect(window.STR['Safi Coffee']?._id).toBe(15);
+    });
+
+    // Client opens Strategy page -> PDF file is fetched with Bearer token and rendered inline!
+    window.go('strategy');
+    window.view(false);
+    await vi.waitFor(() => {
+      expect(calls.some((c) => c.method === 'GET' && c.path === '/strategies/15/versions/42/file' && c.auth === 'Bearer client-jwt-38')).toBe(true);
+      expect(document.querySelector('#view iframe')?.getAttribute('src')).toBe('blob:mock-strategy-pdf');
+    });
+
+    const viewText = document.getElementById('view')?.textContent || '';
+    expect(viewText).toContain('safi-q1-strategy.pdf');
+    expect(viewText).toContain('Previous versions (1)');
+    expect(viewText).toContain('safi-draft.pdf');
+
+    // Full preview modal renders the live PDF iframe too
+    window.pvS();
+    expect(document.querySelector('.dlg iframe')?.getAttribute('src')).toBe('blob:mock-strategy-pdf');
+    window.closeM();
+
+    // Client approves strategy -> calls POST /strategies/15/versions/42/approve
+    window.sgo('approve');
+    await vi.waitFor(() => {
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/strategies/15/versions/42/approve')).toBe(true);
+    });
   });
 });
