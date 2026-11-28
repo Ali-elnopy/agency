@@ -93,10 +93,10 @@ export const PlatformAccountsService = {
 
   const accessWhere = getBrandAccessWhere(user);
 
-  if (!MANAGEMENT_ROLES.has(getRoleName(user))) {
+  if (!MANAGEMENT_ROLES.has(getRoleName(user)) && !isContentCreatorUser(user)) {
     throw new ApiError(
       403,
-      'Only Admins and Account Managers can create platform accounts',
+      'Only Admins, Account Managers, and Content Creators can create platform accounts',
     );
   }
 

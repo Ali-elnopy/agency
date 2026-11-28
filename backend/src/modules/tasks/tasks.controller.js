@@ -168,6 +168,23 @@ export const TasksController = {
   },
 ),
 
+  completeTask: asyncHandler(
+    async (req, res) => {
+      const task =
+        await TasksService.completeTask(
+          req.params.id,
+          req.body,
+          req.user,
+        );
+
+      res.status(200).json({
+        success: true,
+        message: 'Task completed successfully',
+        data: task,
+      });
+    },
+  ),
+
   attachSubmission: asyncHandler(
     async (req, res) => {
       const task =

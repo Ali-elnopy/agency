@@ -560,6 +560,52 @@ export const TasksService = {
     }
   },
 
+  async completeTask(value, input, currentUser) {
+    ensureNotClient(currentUser);
+
+    const task = await getTaskOrThrow(value);
+
+    if (task.assignedTo !== currentUser.id) {
+      throw new ApiError(403, 'You can only complete tasks assigned to you');
+    }
+
+    if (task.status === 'COMPLETED' || task.status === 'CANCELLED') {
+      throw new ApiError(400, 'This task can no longer be completed');
+    }
+
+    const rawUrl = String(input?.workLink ?? input?.submissionUrl ?? '').trim();
+    if (!rawUrl) {
+      throw new ApiError(400, 'Work link is required');
+    }
+
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Invalid URL protocol');
+      }
+    } catch {
+      throw new ApiError(400, 'Work link must be a valid URL');
+    }
+
+    const now = new Date();
+    const submissionNotes =
+      input.submissionNotes !== undefined
+        ? input.submissionNotes
+        : task.submissionNotes ?? null;
+
+    try {
+      return await TasksModel.update(task.id, {
+        submissionUrl: rawUrl,
+        submissionNotes,
+        submittedAt: task.submittedAt ?? now,
+        completedAt: now,
+        status: 'COMPLETED',
+      });
+    } catch (error) {
+      mapPrismaError(error);
+    }
+  },
+
   async submitContentTask(value, input, currentUser) {
     ensureNotClient(currentUser);
 

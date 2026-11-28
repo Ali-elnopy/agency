@@ -11,6 +11,7 @@ import {
   taskListQuerySchema,
   attachSubmissionSchema,
   submitContentTaskSchema,
+  completeTaskSchema,
   reviewTaskSchema,
 } from './tasks.validation.js';
 
@@ -48,6 +49,18 @@ tasksRouter.post(
   '/:id/submit',
   validate(submitContentTaskSchema),
   TasksController.submitContentTask,
+);
+
+tasksRouter.post(
+  '/:id/complete',
+  validate(completeTaskSchema),
+  TasksController.completeTask,
+);
+
+tasksRouter.patch(
+  '/:id/complete',
+  validate(completeTaskSchema),
+  TasksController.completeTask,
 );
 
 tasksRouter.patch(
