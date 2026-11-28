@@ -239,15 +239,68 @@ function modal(h){
 }
 const close=()=>{document.querySelectorAll('.ov').forEach(o=>o.remove());if(_lastModalTrigger&&document.contains(_lastModalTrigger)){try{_lastModalTrigger.focus({preventScroll:true})}catch{/* ignore */}}_lastModalTrigger=null};
 /* pages */
+const BRIEF_CACHE_KEY='orvia_briefs_cache_v1';
+function loadBriefCache(){
+ try{
+  const parsed=JSON.parse(localStorage.getItem(BRIEF_CACHE_KEY)||'{}');
+  return parsed&&typeof parsed==='object'?parsed:{};
+ }catch{return {}}
+}
+function saveBriefToCache(row){
+ if(!row||(!row._id&&!row.brandId))return;
+ const cache=loadBriefCache();
+ const key=row._id?'id:'+row._id:('b:'+String(row.brandId||'').trim().toLowerCase()+'::'+String(row.version||'v1'));
+ const merged=mergeBriefRow(cache[key],row);
+ cache[key]=merged;
+ try{localStorage.setItem(BRIEF_CACHE_KEY,JSON.stringify(cache))}catch{/* ignore */}
+}
+function getCachedBriefById(serverId){
+ if(!serverId)return null;
+ return loadBriefCache()['id:'+serverId]||null;
+}
+function mergeBriefRow(existing,incoming){
+ if(!incoming)return existing||null;
+ if(!existing)return incoming;
+ const prevContent=existing.content&&typeof existing.content==='object'?existing.content:{};
+ const nextContent=incoming.content&&typeof incoming.content==='object'?incoming.content:{};
+ const mergedContent={...prevContent};
+ Object.entries(nextContent).forEach(([k,v])=>{
+  if(v===undefined||v===null||v==='')return;
+  if(Array.isArray(v)&&v.length===0&&Array.isArray(mergedContent[k])&&mergedContent[k].length>0)return;
+  if(typeof v==='string'&&mergedContent[k]&&typeof mergedContent[k]==='object'&&!Array.isArray(mergedContent[k]))return;
+  mergedContent[k]=v;
+ });
+ const resolvedBrand=(incoming.brandId&&incoming.brandId!=='—')?incoming.brandId:existing.brandId;
+ return {
+  ...existing,
+  ...incoming,
+  ...(incoming._id||existing._id?{_id:incoming._id||existing._id}:{}),
+  ...(incoming.brandServerId||existing.brandServerId?{brandServerId:incoming.brandServerId||existing.brandServerId}:{}),
+  brandId:resolvedBrand||'—',
+  sourceSnapshot:incoming.sourceSnapshot||existing.sourceSnapshot,
+  content:mergedContent,
+ };
+}
+function briefMatchesBrand(r,brandName){
+ if(!brandName)return true;
+ if(!r)return false;
+ const targetNorm=String(brandName).trim().toLowerCase();
+ if(r.brandId&&String(r.brandId).trim().toLowerCase()===targetNorm)return true;
+ const bRow=D.brands.rows.find(b=>String(b.name||'').trim().toLowerCase()===targetNorm);
+ if(bRow?._id&&r.brandServerId&&Number(r.brandServerId)===Number(bRow._id))return true;
+ return false;
+}
 function getBrandBriefState(brandName){
  const target=brandName||S.brand||BR[0]||'';
- const list=D.briefs.rows.filter(r=>!target||r.brandId===target);
+ const list=D.briefs.rows.filter(r=>!target||briefMatchesBrand(r,target));
  const generating=Boolean(S.briefGenBusy)||list.some(r=>r.status==='GENERATING');
  const hasActiveBrief=list.some(r=>['GENERATING','GENERATED','READY','APPROVED','NEEDS_CHANGES','DRAFT'].includes(r.status));
  const hasFailedOnly=!hasActiveBrief&&list.some(r=>r.status==='FAILED'||r.status==='REJECTED');
+ const brandRow=D.brands.rows.find(b=>b.name===target)||null;
  const obRec=typeof getBrandOnboarding==='function'?getBrandOnboarding(target):null;
- const onboardingSubmitted=Boolean(obRec?.submitted)||hasActiveBrief;
- return {target,list,generating,hasActiveBrief,hasFailedOnly,onboardingSubmitted};
+ const serverObSubmitted=brandRow?.onboardingStatus==='SUBMITTED';
+ const onboardingSubmitted=serverObSubmitted||Boolean(obRec?.submitted)||hasActiveBrief;
+ return {target,list,generating,hasActiveBrief,hasFailedOnly,onboardingSubmitted,brandRow};
 }
 const BRIEF_SECTION_LABELS={
  brandOverview:'Brand Overview',
@@ -260,36 +313,44 @@ const BRIEF_SECTION_LABELS={
 };
 function normalizeBriefRow(bf,fallbackBrand=''){
  if(!bf)return null;
- const rawId=bf.serverId??bf.id;
+ const src=bf.brief&&typeof bf.brief==='object'?bf.brief:bf;
+ const rawId=src.serverId??src.id;
  const numId=typeof rawId==='number'?rawId:Number(String(rawId||'').replace(/^brief-/,''));
  const serverId=Number.isSafeInteger(numId)&&numId>0?numId:undefined;
- const bName=bf.brandName||bf.onboarding?.brand?.name||fallbackBrand||D.brands.rows.find(b=>String(b._id)===String(bf.brandId))?.name||S.brand||BR[0]||'—';
- const statusRaw=bf.backendStatus||bf.status||'GENERATED';
+ const cached=serverId?getCachedBriefById(serverId):null;
+ const rawBrandServerId=src.onboarding?.brandId??src.onboarding?.brand?.id??(Number.isInteger(Number(src.brandId))&&Number(src.brandId)>0?Number(src.brandId):undefined)??cached?.brandServerId;
+ const brandServerId=Number.isSafeInteger(Number(rawBrandServerId))&&Number(rawBrandServerId)>0?Number(rawBrandServerId):undefined;
+ const brandByServerId=brandServerId?D.brands.rows.find(b=>Number(b._id)===brandServerId)?.name:'';
+ const cleanName=v=>(typeof v==='string'&&v.trim()&&v.trim()!=='—'&&!/^\d+$/.test(v.trim()))?v.trim():'';
+ const bName=cleanName(src.brandName)||cleanName(src.onboarding?.brand?.name)||cleanName(src.sourceSnapshot?.brand?.name)||cleanName(brandByServerId)||cleanName(fallbackBrand)||cleanName(cached?.brandId)||S.brand||BR[0]||'—';
+ const statusRaw=src.backendStatus||src.status||'GENERATED';
  const status=String(statusRaw).toUpperCase();
- let content=bf.content&&typeof bf.content==='object'?{...bf.content}:{};
- if(bf.sections&&typeof bf.sections==='object'){
-  content={...content,...bf.sections};
+ let content=src.content&&typeof src.content==='object'?{...src.content}:{};
+ if(src.sections&&typeof src.sections==='object'){
+  content={...content,...src.sections};
  }
- if(Array.isArray(bf.objectives)&&bf.objectives.length&&!content.objectives)content.objectives=bf.objectives;
- if(bf.targetAudience&&!content.targetAudience)content.targetAudience=bf.targetAudience;
- if(bf.competitors&&!content.competitors)content.competitors=bf.competitors;
- if(bf.toneOfVoice&&!content.toneOfVoice)content.toneOfVoice=bf.toneOfVoice;
- if(Array.isArray(bf.suggestedQuestions)&&bf.suggestedQuestions.length&&!content.suggestedQuestions)content.suggestedQuestions=bf.suggestedQuestions;
- if(bf.notes&&!content.notes)content.notes=bf.notes;
- if(bf.approvedBy&&!content.approvedBy)content.approvedBy=bf.approvedBy;
- if(bf.approvedAt&&!content.approvedAt)content.approvedAt=bf.approvedAt;
- return {
+ if(Array.isArray(src.objectives)&&src.objectives.length&&!content.objectives)content.objectives=src.objectives;
+ if(src.targetAudience&&!content.targetAudience)content.targetAudience=src.targetAudience;
+ if(src.competitors&&!content.competitors)content.competitors=src.competitors;
+ if(src.toneOfVoice&&!content.toneOfVoice)content.toneOfVoice=src.toneOfVoice;
+ if(Array.isArray(src.suggestedQuestions)&&src.suggestedQuestions.length&&!content.suggestedQuestions)content.suggestedQuestions=src.suggestedQuestions;
+ if(src.notes&&!content.notes)content.notes=src.notes;
+ if(src.approvedBy&&!content.approvedBy)content.approvedBy=src.approvedBy;
+ if(src.approvedAt&&!content.approvedAt)content.approvedAt=src.approvedAt;
+ const normalized={
   ...(serverId?{_id:serverId}:{}),
+  ...(brandServerId?{brandServerId}:{}),
   brandId:bName,
-  version:typeof bf.version==='string'&&bf.version.startsWith('v')?bf.version:'v'+(bf.version||1),
+  version:typeof src.version==='string'&&src.version.startsWith('v')?src.version:'v'+(src.version||1),
   status,
-  updatedAt:bf.generatedAt?String(bf.generatedAt).slice(0,10):(bf.updatedAt?String(bf.updatedAt).slice(0,10):(typeof TODAY!=='undefined'?TODAY:'2026-11-18')),
-  ...(bf.errorMessage?{errorMessage:bf.errorMessage}:{}),
-  ...(bf.modelName?{modelName:bf.modelName}:{}),
-  ...(bf.generatedBy?{generatedBy:typeof bf.generatedBy==='object'?bf.generatedBy.fullName:bf.generatedBy}:{}),
-  ...(bf.sourceSnapshot?{sourceSnapshot:bf.sourceSnapshot}:{}),
+  updatedAt:src.generatedAt?String(src.generatedAt).slice(0,10):(src.updatedAt?String(src.updatedAt).slice(0,10):(typeof TODAY!=='undefined'?TODAY:'2026-11-18')),
+  ...(src.errorMessage?{errorMessage:src.errorMessage}:{}),
+  ...(src.modelName?{modelName:src.modelName}:{}),
+  ...(src.generatedBy?{generatedBy:typeof src.generatedBy==='object'?src.generatedBy.fullName:src.generatedBy}:{}),
+  ...(src.sourceSnapshot?{sourceSnapshot:src.sourceSnapshot}:{}),
   content,
  };
+ return cached?mergeBriefRow(cached,normalized):normalized;
 }
 function buildDemoBriefContent(brandName){
  const b=D.brands.rows.find(x=>x.name===brandName)||{name:brandName,industry:'General',description:''};
@@ -387,7 +448,9 @@ function renderBriefContent(r){
  const bObj=D.brands.rows.find(x=>x.name===r?.brandId)||{};
  const obSnap=typeof getBrandOnboarding==='function'?getBrandOnboarding(r?.brandId):null;
  const brandType=[r?.sourceSnapshot?.mainCategory||obSnap?.cat,r?.sourceSnapshot?.activityType||obSnap?.act].filter(Boolean).join(' / ')||bObj.industry||'—';
- const infoBar=`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">Brand information &amp; brief metadata</h2><dl class="kv" style="margin:0"><dt>Brand</dt><dd>${esc(r?.brandId||'—')}</dd><dt>Industry</dt><dd>${esc(bObj.industry||'—')}</dd><dt>Brand type</dt><dd>${esc(brandType)}</dd><dt>Version</dt><dd><span class="tag">${esc(r?.version||'v1')}</span></dd><dt>Generation date</dt><dd class="mono">${esc(r?.updatedAt||'—')}</dd><dt>Status</dt><dd>${pill(r?.status||'GENERATED')}</dd></dl></div>`;
+ const ccStrategyBanner=(S.role==='cc'&&r?.status==='APPROVED')?`<div class="note ok" style="margin-top:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px"><span><b>✓</b> Brief approved — review the details below and start building the Content Strategy for ${esc(r?.brandId||'this brand')}.</span><button class="btn sm p" onclick="S.det=null;S.sub='strategy';view(false)">Start Content Strategy →</button></div>`:'';
+ const amApprovedBanner=((S.role==='am'||S.role==='admin')&&r?.status==='APPROVED')?`<div class="note ok" style="margin-top:16px"><b>✓</b><span>Brief approved — now visible to the Content Creator to start the Content Strategy.</span></div>`:'';
+ const infoBar=ccStrategyBanner+amApprovedBanner+`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">Brand information &amp; brief metadata</h2><dl class="kv" style="margin:0"><dt>Brand</dt><dd>${esc(r?.brandId||'—')}</dd><dt>Industry</dt><dd>${esc(bObj.industry||'—')}</dd><dt>Brand type</dt><dd>${esc(brandType)}</dd><dt>Version</dt><dd><span class="tag">${esc(r?.version||'v1')}</span></dd><dt>Generation date</dt><dd class="mono">${esc(r?.updatedAt||'—')}</dd><dt>Status</dt><dd>${pill(r?.status||'GENERATED')}</dd></dl></div>`;
  let html='';
  if(r?.status==='GENERATING'){
   html+=`<div class="note" style="margin-top:16px"><b>⏳</b><span>Generating AI Brand Brief from the client’s onboarding answers… Please wait.</span></div><div class="card" style="margin-top:12px"><div class="sk" style="width:60%;height:18px;margin-bottom:10px"></div><div class="sk" style="width:90%;height:14px;margin-bottom:8px"></div><div class="sk" style="width:75%;height:14px"></div></div>`;
@@ -464,7 +527,11 @@ function head(E,w,k){const a=[];if(w&&!E.noCreate)a.push(`<button class="btn p" 
  if(E.upload)a.push(`<button class="btn" disabled title="Not available in the backend yet">Upload strategy</button>`);
  const lk=locked(k)&&!E.ro;
  return `<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>${esc(E.t)}</h1><p>${esc(E.d)}</p></div><div style="display:flex;gap:8px">${a.join('')}</div></div>${briefWaitNote}${lk?`<div class="note wn"><b>🔒</b><span>View-only for your role. You can open and read these records, but not create, edit, delete or change them.</span></div>`:''}${E.note?`<div class="note"><b>ⓘ</b><span>${esc(E.note)}</span></div>`:''}`}
-let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();let rows=E.rows.map((r,i)=>({r,i})).filter(({r})=>S.role==='client'?(r.brandId?r.brandId===curClientBrand():(r.name?r.name===curClientBrand():true)):(!S.brand||!r.brandId||r.brandId===S.brand)).filter(({r})=>k!=='brands'||S.role!=='client'||r.name===curClientBrand()).filter(({r})=>k!=='notifications'||S.role!=='client'||(r.title.includes(curClientBrand())&&!r.internal)).filter(({r})=>{if(!q)return true;const txt=Object.entries(r).filter(([a])=>a!=='_id'&&a!=='password').map(([a,v])=>a==='isActive'?(v?'active':'inactive'):typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'')).join(' ').toLowerCase();return txt.includes(q)});
+let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();let rows=E.rows.map((r,i)=>({r,i})).filter(({r})=>S.role==='client'?(r.brandId?briefMatchesBrand(r,curClientBrand()):(r.name?r.name===curClientBrand():true)):(!S.brand||!r.brandId||(k==='briefs'?briefMatchesBrand(r,S.brand):r.brandId===S.brand))).filter(({r})=>k!=='brands'||S.role!=='client'||r.name===curClientBrand()).filter(({r})=>k!=='notifications'||S.role!=='client'||(r.title.includes(curClientBrand())&&!r.internal)).filter(({r})=>{if(!q)return true;const txt=Object.entries(r).filter(([a])=>a!=='_id'&&a!=='password'&&a!=='sourceSnapshot'&&a!=='brandServerId').map(([a,v])=>a==='isActive'?(v?'active':'inactive'):typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'')).join(' ').toLowerCase();return txt.includes(q)});
+ if(k==='briefs'&&S.role==='cc'&&getApiToken()&&!S.offlineMode){
+  const approvedOnly=rows.filter(({r})=>r.status==='APPROVED');
+  if(approvedOnly.length||rows.every(({r})=>r.status!=='APPROVED'))rows=approvedOnly;
+ }
  if(k==='notifications'&&S.nf==='unread')rows=rows.filter(({r})=>!r.isRead);
  if(k==='brands'){
   const bs=S.bf||'all',bt=S.btf||'all';
@@ -472,12 +539,25 @@ let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();
   if(bt!=='all')rows=rows.filter(({r})=>r.teamId===bt);
  }
  let h=head(E,w,k);
+ if(k==='briefs'&&S.brand&&typeof ensureBrandOnboardingLoaded==='function'){
+  ensureBrandOnboardingLoaded(S.brand);
+ }
  if(k==='brands'){
   const bs=S.bf||'all',bt=S.btf||'all';
   h+=`<div class="tb2" style="margin:0 0 16px"><select aria-label="Filter brands by status" onchange="S.bf=this.value;view(false)"><option value="all" ${bs==='all'?'selected':''}>All statuses</option>${['ACTIVE','ONBOARDING','ARCHIVED'].map(x=>`<option value="${x}" ${bs===x?'selected':''}>${lab(x)}</option>`).join('')}</select><select aria-label="Filter brands by team" onchange="S.btf=this.value;view(false)"><option value="all" ${bt==='all'?'selected':''}>All teams</option>${T.map(x=>`<option value="${esc(x)}" ${bt===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`;
  }
  if(k==='notifications')h+=`<div class="seg" role="group" aria-label="Filter notifications" style="width:max-content;margin:0 0 16px">${['all','unread'].map(x=>`<button class="${S.nf===x?'on':''}" aria-pressed="${S.nf===x}" onclick="S.nf='${x}';view()">${x==='all'?'All':'Unread'}</button>`).join('')}</div>`;
- if(!rows.length)return h+`<div class="card empty"><span class="chip">${ic(N[k][1])}</span><h2>Nothing here yet</h2><p class="mute">${S.q?'No results match your search. Try a different keyword.':(w?'Create your first '+esc(E.n)+' to get started.':'There are no records to show yet.')}</p></div>`;
+ if(!rows.length){
+  if(k==='briefs'&&S.brand){
+   const bs=getBrandBriefState(S.brand);
+   const qa=Array.isArray(bs.brandRow?.onboardingQa)?bs.brandRow.onboardingQa:[];
+   if(bs.onboardingSubmitted&&can(k)){
+    const qaCard=qa.length?`<div class="card" style="margin-top:16px;text-align:left"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">Client onboarding answers</h2><span class="pill ok">Submitted</span></div><dl class="kv" style="margin:0">${qa.map(item=>`<dt>${esc(item.question)}${item.section?`<div class="mute" style="font-size:11px;font-weight:400">${esc(item.section)}</div>`:''}</dt><dd>${esc(Array.isArray(item.answer)?item.answer.join(', '):typeof item.answer==='boolean'?(item.answer?'Yes':'No'):String(item.answer??''))}</dd>`).join('')}</dl></div>`:'';
+    return h+`<div class="card empty"><span class="chip" style="background:var(--mint)">${ic('doc')}</span><h2>Onboarding submitted — ready to generate brief</h2><p class="mute">${esc(S.brand)} completed onboarding. Click Generate brief to create the Brand Brief from the client’s answers.</p><div style="margin-top:16px"><button class="btn p" ${bs.generating?'disabled':''} onclick="gen()">${bs.generating?'Generating brief…':'Generate brief'}</button></div></div>`+qaCard;
+   }
+  }
+  return h+`<div class="card empty"><span class="chip">${ic(N[k][1])}</span><h2>Nothing here yet</h2><p class="mute">${S.q?'No results match your search. Try a different keyword.':(w?'Create your first '+esc(E.n)+' to get started.':'There are no records to show yet.')}</p></div>`;
+ }
  const del=w&&!E.noDelete&&(k!=='users'||S.role==='admin');
  h+=`<div class="card" style="padding:20px 12px"><div class="tw"><table><thead><tr>${E.cols.map(c=>`<th scope="col">${esc(c[1])}</th>`).join('')}<th scope="col"></th></tr></thead><tbody>${rows.map(({r,i})=>`<tr>${E.cols.map((c,j)=>`<td>${j===0?`<span class="chip" style="background:${['var(--lilac)','var(--peach)','var(--sky)','var(--mint)'][i%4]}">${ic(N[k][1])}</span>`:''}${cell(c[0],r[c[0]],E,j===0,r)}</td>`).join('')}<td><div class="ra"><button class="btn sm t" onclick="act('${k}',${i},'view')">View</button>${(E.acts?E.acts(r):[]).map(a=>`<button class="btn sm" onclick="act('${k}',${i},'${a[1]}')">${esc(a[0])}</button>`).join('')}${w&&E.f.length?`<button class="btn sm" onclick="act('${k}',${i},'edit')">Edit</button>`:''}${del?`<button class="btn sm dg" onclick="act('${k}',${i},'del')">Delete</button>`:''}</div></td></tr>`).join('')}</tbody></table></div></div>`;
  if(k==='brands'&&S.role==='admin'&&typeof adminActivityQGroupsCard==='function')h+=adminActivityQGroupsCard();
@@ -738,12 +818,64 @@ function field(n,t,o,v){const r=S.err[n];const c=`<div class="fl ${r?'bad':''}">
  else if(t==='switch')return `<div class="fl"><label>${esc(hum(n))}<span>${esc(n)}</span></label><div class="sw"><input type="checkbox" data-f="${esc(n)}" data-b ${v!==false?'checked':''} id="sw"><label for="sw" style="font-weight:600">Active account</label></div></div>`;
  else if(t==='perms')return `<div class="fl" style="grid-column:1/-1"><label>Permissions<span>permissions[]</span></label><div style="display:flex;gap:8px;flex-wrap:wrap">${PERM.map(p=>`<label class="sw" style="font-weight:600"><input type="checkbox" data-pm="${esc(p)}" ${(v||[]).includes(p)?'checked':''}>${esc(p)}</label>`).join('')}</div><small>Only used for Employee accounts. Job title is never a permission.</small></div>`;
  else i=`<input data-f="${esc(n)}" type="${esc(t)}" value="${esc(v??'')}">`;return c+i+e+'</div>'}
+function genAutoPassword(len=14){
+ const U='ABCDEFGHJKLMNPQRSTUVWXYZ',L='abcdefghijkmnopqrstuvwxyz',Dg='23456789',Sp='!@#$%^&*',All=U+L+Dg+Sp;
+ const pick=s=>s[Math.floor(Math.random()*s.length)];
+ const arr=[pick(U),pick(L),pick(Dg),pick(Sp)];
+ while(arr.length<len)arr.push(pick(All));
+ for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+ return arr.join('');
+}
+function copyCredText(encoded,label='Copied'){
+ const txt=decodeURIComponent(encoded||'');
+ if(!txt)return;
+ if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+  navigator.clipboard.writeText(txt).then(()=>toast(label+' copied')).catch(()=>toast('Copy failed — please copy manually'));
+ }else{
+  try{
+   const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';
+   document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();
+   toast(label+' copied');
+  }catch{toast('Copy failed — please copy manually')}
+ }
+}
+function showCredentialsModal({kind,name,email,password,invitationSent}){
+ if(!password)return;
+ const title=kind==='brands'?'Brand account created':'User account created';
+ const combined=`Email: ${email}\nPassword: ${password}`;
+ const encEmail=encodeURIComponent(email||'');
+ const encPw=encodeURIComponent(password||'');
+ const encAll=encodeURIComponent(combined);
+ modal(`<div class="dlg" data-credentials-modal="1">
+  <h2>${esc(title)}</h2>
+  <p class="mute" style="margin:4px 0 14px">Account created for <b>${esc(name||email)}</b>. The password was auto-generated by the server.</p>
+  <div class="note ok" style="margin-bottom:14px"><b>✓</b><span>${invitationSent?'An invitation email was sent. You can also copy the credentials below.':'Copy and share these credentials securely — this auto-generated password is shown once.'}</span></div>
+  <div class="fl">
+   <label>Login Email</label>
+   <div style="display:flex;gap:8px;align-items:center">
+    <input type="text" readonly value="${esc(email||'')}" style="font-family:var(--mono,monospace);flex:1">
+    <button type="button" class="btn sm" onclick="copyCredText('${encEmail}','Email')">Copy</button>
+   </div>
+  </div>
+  <div class="fl">
+   <label>Auto-generated Password</label>
+   <div style="display:flex;gap:8px;align-items:center">
+    <input type="text" readonly data-generated-password="1" value="${esc(password||'')}" style="font-family:var(--mono,monospace);font-weight:600;flex:1">
+    <button type="button" class="btn sm p" onclick="copyCredText('${encPw}','Password')">Copy</button>
+   </div>
+  </div>
+  <div class="ft">
+   <button type="button" class="btn" onclick="copyCredText('${encAll}','Email & password')">Copy email &amp; password</button>
+   <button type="button" class="btn p" onclick="closeM()">Done</button>
+  </div>
+ </div>`);
+}
 function brandForm(i){
  const E=D.brands,r=i==null?{status:'ACTIVE'}:E.rows[i];
  const bad=n=>S.err[n]?'bad':'',msg=n=>S.err[n]?`<small>${esc(S.err[n])}</small>`:'',lb=t=>`<label><b style="font-weight:600">${t} <em style="color:var(--et);font-style:normal">*</em></b></label>`;
  const ams=[...new Set(['Omar Haddad',...D.users.rows.filter(u=>u.roleId==='Account Manager').map(u=>u.fullName)])];
  const statuses=['ACTIVE','PAUSED','ONBOARDING'];
- return `<h2>${i==null?'New brand':'Edit brand'}</h2><p class="mute" style="margin:0 0 20px">${i==null?'Create the brand workspace and set its dedicated login credentials.':'Update brand details.'}</p>
+ return `<h2>${i==null?'New brand':'Edit brand'}</h2><p class="mute" style="margin:0 0 20px">${i==null?'Create the brand workspace and enter its login email. The password is auto-generated by the server.':'Update brand details.'}</p>
 <div class="pg">
  <div class="fl ${bad('name')}">${lb('Brand Name')}<input data-f="name" value="${esc(r.name??'')}" placeholder="e.g. Nova Studio">${msg('name')}</div>
  <div class="fl ${bad('industry')}"><label>Industry</label><input data-f="industry" value="${esc(r.industry??'')}" placeholder="e.g. Beauty, Tech, Food">${msg('industry')}</div>
@@ -755,10 +887,9 @@ function brandForm(i){
 </div>
 <div style="border-top:1px solid var(--line);margin:4px 0 16px;padding-top:20px">
  <h2 style="font-size:17px">Brand account credentials</h2>
- <p class="mute" style="margin:2px 0 16px">${i==null?'This brand will sign in with its own email and password to open its dedicated brand pages.':'Dedicated login email linked to this brand.'}</p>
+ <p class="mute" style="margin:2px 0 16px">${i==null?'Enter the brand’s login email only — a secure password will be auto-generated by the server and displayed once after creation.':'Dedicated login email linked to this brand.'}</p>
  <div class="pg">
-  <div class="fl ${bad('email')}"${i!=null?' style="grid-column:1/-1"':''}>${i==null?lb('Brand Email'):'<label>Brand Email</label>'}<input data-f="email" type="email" value="${esc(r.email??'')}" placeholder="brand@company.com"${i!=null?' readonly style="opacity:.75"':''}>${msg('email')}</div>
-  ${i==null?`<div class="fl ${bad('password')}">${lb('Password')}<div class="pw-wrap"><input data-f="password" type="password" value="" autocomplete="new-password" placeholder="Min. 12 chars (A-Z, a-z, 0-9, symbol)"><button type="button" class="pw-btn" onclick="togPw(this)" aria-label="Show password" title="Show password">${ic('eye')}</button></div>${msg('password')||'<small>At least 12 characters with uppercase, lowercase, number, and symbol.</small>'}</div>`:''}
+  <div class="fl ${bad('email')}" style="grid-column:1/-1">${i==null?lb('Brand Email'):'<label>Brand Email</label>'}<input data-f="email" type="email" value="${esc(r.email??'')}" placeholder="brand@company.com"${i!=null?' readonly style="opacity:.75"':''}>${msg('email')||(i==null?'<small>A secure password will be auto-generated automatically by the backend.</small>':'')}</div>
  </div>
 </div>
 <div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="save('brands',${i})">${i==null?'Save brand':'Save changes'}</button></div>`;
@@ -787,12 +918,6 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
   if(o.email&&!S.err.email&&D.users.rows.some((u,idx)=>idx!==i&&String(u.email||'').trim().toLowerCase()===o.email)){
    S.err.email='This email is already assigned to another user. Each email can only have one role.';
   }
-  if(i==null){
-   const pw=String(o.password||'');
-   if(!pw)S.err.password='Password is required.';
-   else if(pw.length<12)S.err.password='Password must be at least 12 characters.';
-   else if(!/[a-z]/.test(pw)||!/[A-Z]/.test(pw)||!/\d/.test(pw)||!/[^A-Za-z0-9]/.test(pw))S.err.password='Include uppercase, lowercase, a number, and a special character.';
-  }
  }
  if(k==='brands'){
   o.name=(o.name||'').trim();
@@ -809,21 +934,25 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
    ){
     S.err.email='This email is already in use by another account.';
    }
-   const pw=String(o.password||'');
-   if(!pw)S.err.password='Password is required.';
-   else if(pw.length<12)S.err.password='Password must be at least 12 characters.';
-   else if(!/[a-z]/.test(pw)||!/[A-Z]/.test(pw)||!/\d/.test(pw)||!/[^A-Za-z0-9]/.test(pw))S.err.password='Include uppercase, lowercase, a number, and a special character.';
   }
  }
  if(Object.keys(S.err).length){const ov=$('.ov');ov.innerHTML=`<div class="dlg">${form(k,i).replace(/value="[^"]*"/g,m=>m)}</div>`;{const rs=ov.querySelector('[data-f=roleId]');if(rs&&k==='users'){rs.value=o.roleId;roleCh(rs)}}ov.querySelectorAll('[data-f]').forEach(x=>{if(x.dataset.b!==undefined)x.checked=o[x.dataset.f];else x.value=o[x.dataset.f]??''});return}
  dlg._submitted=true;
- const rawPassword=o.password;
  delete o.password;
  const inv=Boolean(o.sendInvite);delete o.sendInvite;
- if(k==='users'&&i==null){S._pendingUserPassword=rawPassword||'';S._pendingUserInvite=inv;if(rawPassword)saveDemoPw(o.email,rawPassword);o.isActive=true;o.teamId=o.teamId||'—'}
+ const isOfflineDemo=!getApiToken()||Boolean(S.offlineMode);
+ let offlineCreds=null;
+ if(k==='users'&&i==null){
+  S._pendingUserInvite=inv;
+  o.isActive=true;o.teamId=o.teamId||'—';
+  if(isOfflineDemo){
+   const autoPw=genAutoPassword(14);
+   saveDemoPw(o.email,autoPw);
+   offlineCreds={kind:'users',name:o.fullName,email:o.email,password:autoPw,invitationSent:false};
+   S._lastGeneratedCredentials=offlineCreds;
+  }
+ }
  if(k==='brands'&&i==null){
-  S._pendingBrandPassword=rawPassword||'';
-  if(rawPassword)saveDemoPw(o.email,rawPassword);
   o.clientId=o.name;
   o.teamId=o.teamId||'—';
   if(!BR.includes(o.name))BR.push(o.name);
@@ -831,6 +960,12 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
    D.users.rows.push({fullName:o.name,email:o.email,roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true,brandName:o.name});
   }
   saveDemoBrand(o);
+  if(isOfflineDemo){
+   const autoPw=genAutoPassword(14);
+   saveDemoPw(o.email,autoPw);
+   offlineCreds={kind:'brands',name:o.name,email:o.email,password:autoPw,invitationSent:false};
+   S._lastGeneratedCredentials=offlineCreds;
+  }
  }
  if(k==='briefs'&&i!=null){
   const curContent=E.rows[i]?.content&&typeof E.rows[i].content==='object'?{...E.rows[i].content}:{};
@@ -842,9 +977,9 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
  }
  if(i==null){if(S.brand&&!o.brandId&&['files','platform','briefs'].includes(k))o.brandId=S.brand;E.rows.unshift(o)}else Object.assign(E.rows[i],o);close();
  if(k==='users'&&i==null){
-  if(!getApiToken())toast(inv?'User added (demo mode — connect backend to send invitation email)':'User added');
+  if(isOfflineDemo){toast('User added · password auto-generated');if(offlineCreds)showCredentialsModal(offlineCreds)}
  }else if(k==='brands'&&i==null){
-  toast('Brand created with its own login account');
+  if(isOfflineDemo){toast('Brand created · password auto-generated');if(offlineCreds)showCredentialsModal(offlineCreds)}
  }else{
   toast(i==null?'Saved':'Changes saved');
  }
@@ -1229,12 +1364,135 @@ function delB(i){modal(`<div class="dlg"><h2>Delete this brand?</h2><p class="mu
 let subPage=function(b){const k=S.sub,map={brief:'briefs',files:'files',platforms:'platform'},nm={brief:'Brand Brief',strategy:'Content Strategy',content:'Platforms',files:'Files & Assets',platforms:'Social Media Platforms',performance:'Monthly Performance Report'};
 return `<div style="display:flex;gap:12px;align-items:center;margin-bottom:20px;flex-wrap:wrap"><button class="btn sm" onclick="S.sub=null;S.q='';view(false)">← ${esc(b.name)}</button><span class="mute">${esc(nm[k])}</span></div>`+(k==='strategy'?stratPage():k==='content'?contentPage():k==='performance'?brandPerfPage(b.name):listPage(map[k]))};
 /* strategy flow: CC upload → AM → client → AM → CC */
-function stratPage(){const b=S.brand,s=sg(b),R=S.role,ap=s.out==='approved',cur={none:0,uploaded:0,am:1,client:2,answered:3,forwarded:ap?5:3}[s.st];
+const _stratRefreshTs={};
+const _stratFileInFlight={};
+function applyApiStrategies(stratsData){
+ if(!stratsData)return false;
+ const sList=Array.isArray(stratsData)?stratsData:(stratsData.strategies||[]);
+ if(!sList.length)return false;
+ D.strategies.rows=[];
+ const bestByBrand={};
+ sList.forEach(st=>{
+  const bName=st.brand?.name||D.brands.rows.find(b=>Number(b._id)===Number(st.brandId))?.name||(S.role==='client'?curClientBrand():BR[0])||'—';
+  D.strategies.rows.push({_id:st.id,brandId:bName,title:st.title,updatedAt:st.updatedAt?String(st.updatedAt).slice(0,10):TODAY});
+  const cur=bestByBrand[bName];
+  const hasVer=Array.isArray(st.versions)&&st.versions.length>0;
+  const curHasVer=cur&&Array.isArray(cur.versions)&&cur.versions.length>0;
+  if(!cur||(hasVer&&!curHasVer)){
+   bestByBrand[bName]=st;
+  }
+ });
+ const stMap={DRAFT:'uploaded',PENDING_ACCOUNT_MANAGER:'am',PENDING_CLIENT:'client',CHANGES_REQUESTED:'forwarded',APPROVED:'forwarded'};
+ Object.entries(bestByBrand).forEach(([bName,st])=>{
+  const versionsDesc=Array.isArray(st.versions)?st.versions:[];
+  const latest=versionsDesc[0]||null;
+  const prev=STR[bName]||{};
+  const sameVer=Boolean(latest?.id&&prev._urlVersionId&&Number(prev._urlVersionId)===Number(latest.id)&&prev.url);
+  API_CACHE.strategiesByBrand[bName]={id:st.id,versionId:latest?.id||null};
+  STR[bName]={
+   _id:st.id,
+   _versionId:latest?.id||null,
+   st:stMap[st.status]||'uploaded',
+   out:st.status==='APPROVED'?'approved':st.status==='CHANGES_REQUESTED'?'rejected':null,
+   sentToClient:['PENDING_CLIENT','APPROVED','CHANGES_REQUESTED'].includes(st.status),
+   v:latest?.version||0,
+   file:latest?.fileName||'',
+   uploadedAt:latest?.createdAt?String(latest.createdAt).slice(0,10):(st.updatedAt?String(st.updatedAt).slice(0,10):TODAY),
+   url:sameVer?prev.url:'',
+   _urlVersionId:sameVer?prev._urlVersionId:null,
+   _fileLoading:false,
+   _fileError:'',
+   versions:versionsDesc.slice().reverse().map(v=>({
+    id:v.id,
+    strategyId:st.id,
+    v:v.version,
+    file:v.fileName,
+    uploadedAt:v.createdAt?String(v.createdAt).slice(0,10):TODAY,
+    by:v.uploadedBy?.fullName||'Content Creator',
+    url:latest&&v.id===latest.id&&sameVer?prev.url:'',
+   })),
+   reason:latest?.feedback?.[0]?.message||'',
+   log:versionsDesc.slice().reverse().map(v=>`v${v.version} uploaded · ${v.uploadedBy?.fullName||'Content Creator'}`),
+  };
+ });
+ return true;
+}
+function refreshBrandStrategy(brandName){
+ if(!brandName||!getApiToken()||S.offlineMode)return;
+ const nowMs=Date.now();
+ if(_stratRefreshTs[brandName]&&nowMs-_stratRefreshTs[brandName]<4000)return;
+ _stratRefreshTs[brandName]=nowMs;
+ apiCall('/strategies').then(res=>{
+  if(applyApiStrategies(res)){
+   if((S.role==='client'&&S.page==='strategy')||(S.page==='brands'&&S.brand===brandName&&S.sub==='strategy')){
+    view(false);
+   }
+  }
+ }).catch(()=>{});
+}
+async function fetchStrategyFileUrl(brandName,versionIdOverride=null){
+ const b=brandName||S.brand;
+ const s=sg(b);
+ const stratInfo=typeof API_CACHE!=='undefined'?API_CACHE.strategiesByBrand[b]:null;
+ const stratId=s?._id||stratInfo?.id;
+ const verId=versionIdOverride||s?._versionId||stratInfo?.versionId;
+ if(!stratId||!verId||typeof getApiToken!=='function'||!getApiToken()||S.offlineMode)return s?.url||'';
+ if(!versionIdOverride&&s.url&&Number(s._urlVersionId)===Number(verId))return s.url;
+ const key=stratId+':'+verId;
+ if(_stratFileInFlight[key])return _stratFileInFlight[key];
+ s._fileLoading=true;
+ s._fileError='';
+ _stratFileInFlight[key]=(async()=>{
+  try{
+   const res=await fetch(`${API_BASE}/strategies/${stratId}/versions/${verId}/file`,{headers:{Authorization:'Bearer '+getApiToken()}});
+   if(!res.ok)throw new Error('Could not load strategy file ('+res.status+')');
+   const blob=await res.blob();
+   const pdfBlob=blob.type?blob:new Blob([blob],{type:'application/pdf'});
+   const blobUrl=typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'?URL.createObjectURL(pdfBlob):'';
+   if(!versionIdOverride&&blobUrl){
+    s.url=blobUrl;
+    s._urlVersionId=verId;
+    if(Array.isArray(s.versions)){
+     const vItem=s.versions.find(x=>Number(x.id)===Number(verId));
+     if(vItem)vItem.url=blobUrl;
+    }
+   }
+   s._fileLoading=false;
+   s._fileError='';
+   return blobUrl;
+  }catch(err){
+   s._fileLoading=false;
+   s._fileError=err?.message||'Could not load strategy file';
+   return '';
+  }finally{
+   delete _stratFileInFlight[key];
+  }
+ })();
+ return _stratFileInFlight[key];
+}
+function ensureStrategyFileLoaded(brandName){
+ const b=brandName||S.brand;
+ const s=sg(b);
+ if(!s||!s.file||!getApiToken()||S.offlineMode)return;
+ const stratId=s._id||API_CACHE.strategiesByBrand[b]?.id;
+ const verId=s._versionId||API_CACHE.strategiesByBrand[b]?.versionId;
+ if(!stratId||!verId)return;
+ if(s.url&&Number(s._urlVersionId)===Number(verId))return;
+ if(s._fileLoading||s._fileError)return;
+ fetchStrategyFileUrl(b).then(url=>{
+  if((url||s._fileError)&&((S.role==='client'&&S.page==='strategy')||(S.page==='brands'&&S.brand===b&&S.sub==='strategy'))){
+   view(false);
+  }
+ });
+}
+function stratPage(){const b=S.brand||(S.role==='client'?curClientBrand():''),s=sg(b),R=S.role,ap=s.out==='approved',cur={none:0,uploaded:0,am:1,client:2,answered:3,forwarded:ap?5:3}[s.st];
+refreshBrandStrategy(b);
 if(R==='client'&&(['none','uploaded','am'].includes(s.st)||(s.st==='forwarded'&&s.out==='rejected'&&!s.sentToClient)))return `<div class="card empty"><span class="chip">${ic('bolt')}</span><h2>Nothing to review yet</h2><p class="mute">Your account manager will share the strategy with you when it is ready.</p></div>`;
+ensureStrategyFileLoaded(b);
 const L={none:['No strategy uploaded yet','er'],uploaded:['Uploaded · pending internal review','lc'],am:['Pending Internal Review','wn'],client:['Sent to Client · waiting for decision','in'],answered:[(ap?'Client approved':'Client requested changes')+' · waiting for the Account Manager','wn'],forwarded:[ap?'Approved · content plan unlocked':'Requested Changes',ap?'ok':'er']}[s.st];
 const nx={none:'The Content Creator uploads the strategy file.',uploaded:'The Content Creator sends it to the Account Manager or the Account Manager reviews it internally.',am:'The Account Manager previews/downloads it, then approves to send to the client or requests changes with comments.',client:'The client previews/downloads it, then approves or requests changes with a reason.',answered:'The Account Manager forwards the client’s answer to the Content Creator.',forwarded:ap?'The Content Creator can now build the content plan.':'Returned with requested changes — the Content Creator uploads a revised version.'}[s.st];
 const B=(l,f,c='')=>`<button class="btn ${c}" onclick="${f}">${l}</button>`,up=l=>`<label class="btn ${l[0]==='U'?'p':''}" style="cursor:pointer">${l}<input type="file" hidden onchange="upS(this)"></label>`;
-const linkedBrief=D.briefs.rows.find(x=>x.brandId===b);
+const linkedBrief=D.briefs.rows.find(x=>briefMatchesBrand(x,b)&&x.status==='APPROVED')||D.briefs.rows.find(x=>briefMatchesBrand(x,b));
 const amCanReview=R==='am'&&(s.st==='am'||s.st==='uploaded');
 const a=[];if(R==='cc'){if(s.st==='none'||(s.st==='forwarded'&&!ap))a.push(up('Upload strategy'));if(s.st==='uploaded')a.push(B('Send to Account Manager',"sgo('send')",'p'),up('Replace file'));if(s.st==='forwarded'&&ap)a.push(B('Open content plan',"S.sub='platforms';view(false)",'p'))}
 if(R==='am'){if(amCanReview)a.push(B('Approve & send to client',"sgo('client')",'p'));if(s.st==='answered')a.push(B('Send response to Content Creator',"sgo('fwd')",'p'))}
@@ -1243,6 +1501,11 @@ const dl=s.file&&((R==='cc')||(R==='am')||(R==='client'));
 if(dl){a.unshift(B('Preview',"pvS()",'t'),B('Download',"dlS()",'t'))}
 const prevVers=(s.versions||[]).slice(0,-1).reverse();
 const metaCard=`<dl class="kv" style="margin:14px 0 0"><dt>Brand</dt><dd>${esc(b)}</dd><dt>Linked brief</dt><dd>${linkedBrief?`${esc(linkedBrief.version)} (${esc(linkedBrief.status)})`:'None yet'}</dd><dt>File</dt><dd>${esc(s.file||'No file yet')}</dd><dt>Upload date</dt><dd class="mono">${esc(s.uploadedAt||TODAY)}</dd><dt>Version</dt><dd><span class="tag">v${esc(s.v||0)}</span></dd><dt>Status</dt><dd><span class="pill ${L[1]}">${esc(L[0])}</span></dd></dl>`;
+const encB=encodeURIComponent(b||'');
+const inlineFileUrl=s.url&&(/^blob:/i.test(s.url)||safeUrl(s.url))?s.url:'';
+const isPdfFile=/\.pdf$/i.test(s.file||'');
+const isImgFile=/\.(png|jpe?g|webp|gif)$/i.test(s.file||'');
+const filePreviewCard=dl?`<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px"><div><h2 style="margin:0">Strategy document</h2><div class="mute" style="font-size:13px">${esc(s.file)} · v${esc(s.v||1)}</div></div><div style="display:flex;gap:8px;flex-wrap:wrap">${inlineFileUrl?`<a class="btn sm" href="${esc(inlineFileUrl)}" target="_blank" rel="noopener noreferrer">Open in new tab</a>`:''}<button class="btn sm t" onclick="pvS(decodeURIComponent('${encB}'))">Full preview</button><button class="btn sm p" onclick="dlS(decodeURIComponent('${encB}'))">Download PDF</button></div></div>${inlineFileUrl?(isImgFile?`<img src="${esc(inlineFileUrl)}" alt="${esc(s.file)}" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">`:isPdfFile?`<iframe src="${esc(inlineFileUrl)}" title="${esc(s.file)}" style="width:100%;height:500px;border:1px solid var(--line);border-radius:12px"></iframe>`:`<p class="mute" style="margin:0">File ready: <b>${esc(s.file)}</b>. Use Download PDF to open it locally.</p>`):s._fileLoading?`<p class="mute" style="margin:0">Loading strategy file…</p>`:s._fileError?`<div class="note wn" style="margin:0;align-items:center;justify-content:space-between"><span><b>!</b> ${esc(s._fileError)}</span><button class="btn sm" onclick="STR[decodeURIComponent('${encB}')]._fileError='';ensureStrategyFileLoaded(decodeURIComponent('${encB}'));view(false)">Retry</button></div>`:`<p class="mute" style="margin:0">Click <b>Full preview</b> or <b>Download PDF</b> to view <b>${esc(s.file)}</b>.</p>`}</div>`:'';
 return `<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>Content Strategy</h1><p>${esc(b)} · ${esc(nx)}</p></div>${linkedBrief&&R!=='client'?`<button class="btn sm" onclick="S.sub='brief';view(false)">Linked brief: ${esc(linkedBrief.version)} · ${esc(linkedBrief.status)}</button>`:''}</div>
 ${R==='admin'?'<div class="note wn"><b>🔒</b><span>View-only for your role.</span></div>':''}
 <div class="card" style="margin-bottom:16px"><div style="display:flex;gap:8px;flex-wrap:wrap">${['Upload','Account Manager','Client review','Decision','Content plan'].map((x,i)=>`<span class="pill" style="background:${i<cur?'var(--ink)':i===cur?'var(--lilac)':'var(--mist)'};color:${i<cur?'#fff':'var(--ink)'}">${x}</span>`).join('')}</div>
@@ -1250,31 +1513,49 @@ ${R==='admin'?'<div class="note wn"><b>🔒</b><span>View-only for your role.</s
 ${s.reason&&s.out==='rejected'?`<div class="note wn" style="margin:16px 0 0;flex-direction:column;gap:2px"><b>Revision feedback</b><span style="font-weight:500">${esc(s.reason)}</span></div>`:''}
 ${(R==='client'&&s.st==='client')||amCanReview?`<div class="fl" style="margin:16px 0 0"><label>${R==='am'?'Internal review — request changes before sending to client (comments required)':'If you request changes, tell us why'}</label><textarea id="rs" placeholder="${R==='am'?'Write feedback for the Content Creator…':'What needs to change in this strategy?'}"></textarea><div>${B(R==='am'?'Request changes':'Reject with reason',R==='am'?"sgo('am_reject')":"sgo('reject')",'dg')}</div></div>`:''}
 ${a.length?`<div class="sep">${a.join('')}</div>`:''}</div>
-${prevVers.length?`<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Previous versions (${prevVers.length})</h2>${prevVers.map(pv=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div><b>v${esc(pv.v)}</b> · ${esc(pv.file)} <span class="mute">(${esc(pv.uploadedAt||'—')} · ${esc(pv.by||'Content Creator')})</span></div>${pv.url?`<a class="btn sm t" href="${esc(pv.url)}" download="${esc(pv.file)}">Download</a>`:''}</div>`).join('')}</div>`:''}
+${filePreviewCard}
+${prevVers.length?`<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Previous versions (${prevVers.length})</h2>${prevVers.map(pv=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div><b>v${esc(pv.v)}</b> · ${esc(pv.file)} <span class="mute">(${esc(pv.uploadedAt||'—')} · ${esc(pv.by||'Content Creator')})</span></div>${pv.id?`<button class="btn sm t" onclick="dlS(decodeURIComponent('${encB}'),${Number(pv.id)},decodeURIComponent('${encodeURIComponent(pv.file||'strategy.pdf')}'))">Download</button>`:(pv.url?`<a class="btn sm t" href="${esc(pv.url)}" download="${esc(pv.file)}">Download</a>`:'')}</div>`).join('')}</div>`:''}
 <div class="card"><h2 style="margin-bottom:8px">History</h2>${s.log.length?s.log.map(x=>`<div style="padding:8px 0;border-top:1px solid var(--line)">${esc(x)}</div>`).join(''):'<p class="mute">No activity yet.</p>'}</div>`}
 let upS=function(inp){const f=inp.files[0];if(!f)return;const s=sg(S.brand);s.versions=s.versions||[];if(s.v&&s.file&&!s.versions.some(x=>x.v===s.v)){s.versions.push({v:s.v,file:s.file,url:s.url||'',uploadedAt:s.uploadedAt||TODAY,by:'Content Creator'})}s.v++;s.file=f.name;s.url=URL.createObjectURL(f);s.uploadedAt=now();s.st='uploaded';s.out=null;s.reason='';s.versions.push({v:s.v,file:s.file,url:s.url,uploadedAt:s.uploadedAt,by:ME[S.role]?.[0]||ROLES[S.role]});s.log.push('v'+s.v+' uploaded · '+ROLES[S.role]);toast('Strategy uploaded');render(false)};
 function pvS(brandName){
- const b=brandName||S.brand;
+ const b=brandName||S.brand||(S.role==='client'?curClientBrand():'');
  const s=sg(b);
  if(!s||!s.file)return toast('No strategy file to preview');
- const u=s.url&&(/^blob:/i.test(s.url)||safeUrl(s.url))?s.url:'';
- const isImg=/\.(png|jpe?g|webp|gif)$/i.test(s.file);
- const isPdf=/\.pdf$/i.test(s.file);
- const body=u?(isImg?`<img src="${esc(u)}" alt="${esc(s.file)}" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">`:isPdf?`<iframe src="${esc(u)}" title="${esc(s.file)}" style="width:100%;height:420px;border:1px solid var(--line);border-radius:12px"></iframe>`:`<p class="mute">File ready: <b>${esc(s.file)}</b>. Click Download to open it locally.</p>`):`<div class="card" style="background:var(--canvas)"><b>${esc(s.file)}</b><p class="mute" style="margin:6px 0 0">Version v${esc(s.v||1)} · Uploaded ${esc(s.uploadedAt||TODAY)} · Brand: ${esc(b)}</p><p class="mute" style="margin:8px 0 0">Preview is shown inline for uploaded PDF/image files. Use Download to save a local copy.</p></div>`;
- modal(`<div class="dlg" style="max-width:680px"><h2>Strategy preview — ${esc(s.file)}</h2><p class="mute" style="margin:0 0 14px">${esc(b)} · v${esc(s.v||1)}</p>${body}<div class="ft"><button class="btn" onclick="closeM()">Close</button><button class="btn p" onclick="dlS(decodeURIComponent('${encodeURIComponent(b)}'))">Download</button></div></div>`);
+ const renderBody=u=>{
+  const isImg=/\.(png|jpe?g|webp|gif)$/i.test(s.file);
+  const isPdf=/\.pdf$/i.test(s.file);
+  if(u){
+   return isImg?`<img src="${esc(u)}" alt="${esc(s.file)}" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">`:isPdf?`<iframe src="${esc(u)}" title="${esc(s.file)}" style="width:100%;height:460px;border:1px solid var(--line);border-radius:12px"></iframe>`:`<p class="mute">File ready: <b>${esc(s.file)}</b>. Click Download to open it locally.</p>`;
+  }
+  return `<div class="card" style="background:var(--canvas)"><b>${esc(s.file)}</b><p class="mute" style="margin:6px 0 0">Version v${esc(s.v||1)} · Uploaded ${esc(s.uploadedAt||TODAY)} · Brand: ${esc(b)}</p><p class="mute" style="margin:8px 0 0">Preview is shown inline for uploaded PDF/image files. Use Download to save a local copy.</p></div>`;
+ };
+ const existingUrl=s.url&&(/^blob:/i.test(s.url)||safeUrl(s.url))?s.url:'';
+ const stratId=s._id||API_CACHE.strategiesByBrand[b]?.id;
+ const verId=s._versionId||API_CACHE.strategiesByBrand[b]?.versionId;
+ const needsFetch=!existingUrl&&Boolean(stratId&&verId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode);
+ const ov=modal(`<div class="dlg" style="max-width:760px"><h2>Strategy preview — ${esc(s.file)}</h2><p class="mute" style="margin:0 0 14px">${esc(b)} · v${esc(s.v||1)}</p><div data-pv-body="1">${needsFetch?'<p class="mute">Loading strategy file…</p>':renderBody(existingUrl)}</div><div class="ft"><button class="btn" onclick="closeM()">Close</button><button class="btn p" onclick="dlS(decodeURIComponent('${encodeURIComponent(b)}'))">Download</button></div></div>`);
+ if(needsFetch){
+  fetchStrategyFileUrl(b).then(url=>{
+   const slot=ov?.querySelector?.('[data-pv-body]');
+   if(slot)slot.innerHTML=renderBody(url);
+  });
+ }
 }
-function dlS(brandName){
- const b=brandName||S.brand;
+function dlS(brandName,versionIdOverride=null,fileNameOverride=''){
+ const b=brandName||S.brand||(S.role==='client'?curClientBrand():'');
  const s=sg(b);
  const stratInfo=typeof API_CACHE!=='undefined'?API_CACHE.strategiesByBrand[b]:null;
- if(stratInfo?.id&&stratInfo?.versionId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  fetch(`${API_BASE}/strategies/${stratInfo.id}/versions/${stratInfo.versionId}/file`,{headers:{Authorization:'Bearer '+getApiToken()}})
+ const stratId=s?._id||stratInfo?.id;
+ const verId=versionIdOverride||s?._versionId||stratInfo?.versionId;
+ const targetFile=fileNameOverride||s?.file||'strategy.pdf';
+ if(stratId&&verId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  fetch(`${API_BASE}/strategies/${stratId}/versions/${verId}/file`,{headers:{Authorization:'Bearer '+getApiToken()}})
    .then(res=>{if(!res.ok)throw new Error('Could not download strategy file');return res.blob()})
-   .then(blob=>{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=s.file||'strategy.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Downloading '+s.file)})
+   .then(blob=>{const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=targetFile;a.click();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Downloading '+targetFile)})
    .catch(err=>toast(err?.message||'Download failed'));
   return;
  }
- const a=document.createElement('a'),u=s.url&&(/^blob:/i.test(s.url)||safeUrl(s.url))?s.url:'';a.href=u||URL.createObjectURL(new Blob(['Demo placeholder for '+s.file+' ('+b+')'],{type:'text/plain'}));a.download=u?s.file:s.file+'.txt';a.click();toast('Downloading '+s.file);
+ const a=document.createElement('a'),u=s.url&&(/^blob:/i.test(s.url)||safeUrl(s.url))?s.url:'';a.href=u||URL.createObjectURL(new Blob(['Demo placeholder for '+targetFile+' ('+b+')'],{type:'text/plain'}));a.download=u?targetFile:targetFile+'.txt';a.click();toast('Downloading '+targetFile);
 }
 let sgo=function(a){const s=sg(S.brand);let m;
 if(a==='send'){s.st='am';m='Sent to the Account Manager'}else if(a==='client'){s.st='client';s.sentToClient=true;m='Approved internally · moved to client sending'}
@@ -1382,8 +1663,8 @@ const rdHtml=r=>r?`<b>${esc(r)}</b><span style="font-weight:500">${esc(RDESC[r]|
 function roleCh(el){const r=el.value,j=document.querySelector('.dlg [data-f=jobTitleId]'),o=JOBS[r]||[];j.innerHTML='<option value="">'+(r?'Select a Job Title':'Select a role first')+'</option>'+o.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');if(o.length===1)j.value=o[0];const d=document.getElementById('rd');if(d)d.innerHTML=rdHtml(r)}
 function userForm(i){const E=D.users,r=i==null?{}:E.rows[i],rl=r.roleId||'',opts=!rl||ROLE_OPTS.includes(rl)?ROLE_OPTS:[...ROLE_OPTS,rl];
 const bad=n=>S.err[n]?'bad':'',msg=n=>S.err[n]?`<small>${esc(S.err[n])}</small>`:'',lb=t=>`<label><b style="font-weight:600">${t} <em style="color:var(--et);font-style:normal">*</em></b></label>`;
-return `<h2>${i==null?'Add user':'Edit user'}</h2><p class="mute" style="margin:0 0 20px">${i==null?'Create the account, set an initial password, and assign a role.':'Update this account.'}</p>
-<div class="pg"><div class="fl ${bad('fullName')}">${lb('Full Name')}<input data-f="fullName" value="${esc(r.fullName)}" placeholder="e.g. Maya Lin">${msg('fullName')}</div><div class="fl ${bad('email')}">${lb('Work Email')}<input data-f="email" type="email" value="${esc(r.email)}" placeholder="name@agency-clean.co">${msg('email')}</div>${i==null?`<div class="fl ${bad('password')}" style="grid-column:1/-1">${lb('Password')}<div class="pw-wrap"><input data-f="password" type="password" value="" autocomplete="new-password" placeholder="Min. 12 chars (A-Z, a-z, 0-9, symbol)"><button type="button" class="pw-btn" onclick="togPw(this)" aria-label="Show password" title="Show password">${ic('eye')}</button></div>${msg('password')||'<small>At least 12 characters with uppercase, lowercase, number, and symbol.</small>'}</div>`:''}</div>
+return `<h2>${i==null?'Add user':'Edit user'}</h2><p class="mute" style="margin:0 0 20px">${i==null?'Enter the user’s details and email — a secure password will be auto-generated by the server.':'Update this account.'}</p>
+<div class="pg"><div class="fl ${bad('fullName')}">${lb('Full Name')}<input data-f="fullName" value="${esc(r.fullName)}" placeholder="e.g. Maya Lin">${msg('fullName')}</div><div class="fl ${bad('email')}">${lb('Work Email')}<input data-f="email" type="email" value="${esc(r.email)}" placeholder="name@agency-clean.co">${msg('email')||(i==null?'<small>A secure password will be auto-generated automatically by the backend.</small>':'')}</div></div>
 <div style="border-top:1px solid var(--line);margin:4px 0 16px;padding-top:20px"><h2 style="font-size:17px">Access &amp; role assignment</h2><p class="mute" style="margin:2px 0 16px">Set the user’s role, job title and team.</p>
 <div class="pg"><div class="fl ${bad('roleId')}">${lb('Workspace Role')}<select data-f="roleId" onchange="roleCh(this)"><option value="">Select a role</option>${opts.map(x=>`<option value="${esc(x)}" ${x===rl?'selected':''}>${esc(x)}</option>`).join('')}</select>${msg('roleId')}</div>
 <div class="fl ${bad('jobTitleId')}">${lb('Job Title')}<select data-f="jobTitleId"><option value="">${rl?'Select a Job Title':'Select a role first'}</option>${(JOBS[rl]||[]).map(x=>`<option value="${esc(x)}" ${x===r.jobTitleId?'selected':''}>${esc(x)}</option>`).join('')}</select>${msg('jobTitleId')}</div>
@@ -1412,32 +1693,69 @@ function persistOnboarding(brandName){
  }
  try{localStorage.setItem(OB_STORE_KEY,JSON.stringify(OB_BY_BRAND))}catch{/* ignore */}
 }
+function hasObAnswer(val){
+ if(Array.isArray(val))return val.length>0;
+ if(typeof val==='boolean')return true;
+ return Boolean(String(val??'').trim());
+}
+function formatObAnswer(val){
+ if(Array.isArray(val))return val.join(', ');
+ if(typeof val==='boolean')return val?'Yes':'No';
+ return String(val??'').trim();
+}
+function toggleObMulti(code,opt,checked){
+ const cur=Array.isArray(OB.a[code])?[...OB.a[code]]:[];
+ if(checked){if(!cur.includes(opt))cur.push(opt)}
+ else{const idx=cur.indexOf(opt);if(idx>=0)cur.splice(idx,1)}
+ OB.a[code]=cur;
+}
+function setObBool(code,val){
+ OB.a[code]=val==='true'?true:(val==='false'?false:undefined);
+}
+function applyApiObTemplate(tpl){
+ if(!tpl||!Array.isArray(tpl.sections)||!tpl.sections.length)return false;
+ OBS.length=0;
+ tpl.sections.forEach(sec=>{
+  OBS.push([sec.title,(sec.questions||[]).map(q=>[q.code,q.label,q.required?1:0,q.type==='textarea'?1:0,q.type||'text',Array.isArray(q.options)?q.options:null])]);
+ });
+ return true;
+}
 function getBrandOnboarding(brandName){
  const key=brandName||_obBrand||CLIENT_BRAND;
- if(key===_obBrand){
-  return {step:OB.step,cat:OB.cat,act:OB.act,sec:OB.sec,a:{...OB.a},done:[...OB.done],submitted:Boolean(OB.submitted)};
+ const bRow=D.brands.rows.find(b=>b.name===key)||null;
+ const localRec=key===_obBrand
+  ?{step:OB.step,cat:OB.cat,act:OB.act,sec:OB.sec,a:{...OB.a},done:[...OB.done],submitted:Boolean(OB.submitted)}
+  :(OB_BY_BRAND[key]||null);
+ if(bRow?.onboardingStatus){
+  return {
+   ...(localRec||{step:'category',sec:0,a:{},done:[]}),
+   cat:bRow.onboardingCategory||localRec?.cat||'',
+   act:bRow.onboardingActivity||localRec?.act||'',
+   submitted:bRow.onboardingStatus==='SUBMITTED'||Boolean(localRec?.submitted),
+  };
  }
- return OB_BY_BRAND[key]||null;
+ return localRec;
 }
 function switchClientOnboarding(brandName){
  const next=brandName||CLIENT_BRAND;
  persistOnboarding(_obBrand);
  if(_obBrand===next)return;
  const saved=OB_BY_BRAND[next]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
- OB.step=saved.step;OB.cat=saved.cat;OB.act=saved.act;OB.sec=saved.sec;OB.a={...saved.a};OB.done=[...saved.done];OB.err={};OB.submitted=Boolean(saved.submitted);
+ OB.step=saved.step;OB.cat=saved.cat;OB.act=saved.act;OB.sec=saved.sec;OB.a={...saved.a};OB.done=[...saved.done];OB.err={};OB.submitted=Boolean(saved.submitted);OB._serverSyncedSelection=false;
  _obBrand=next;
 }
-const secSt=i=>OB.done.includes(i)?'done':(getActiveObSections()[i]?.[1]||[]).some(q=>(OB.a[q[0]]||'').trim())?'inc':'none';
+const secSt=i=>OB.done.includes(i)?'done':(getActiveObSections()[i]?.[1]||[]).some(q=>hasObAnswer(OB.a[q[0]]))?'inc':'none';
 const obTop=(t,sub)=>`<div class="ph"><div><span class="eb">Client</span><h1>${esc(t)}</h1><p>${esc(sub)}</p></div></div>`,obCrumb=()=>curClientBrand()+' / Onboarding';
 let OB_API_CATS=null;
 function obCat(){
  if(Array.isArray(OB_API_CATS)&&OB_API_CATS.length){
   const curCat=OB_API_CATS.find(c=>c.code===OB.cat)||null;
-  const subs=curCat&&curCat.requiresSubtype&&Array.isArray(curCat.subtypes)?curCat.subtypes:[];
+  const reqSub=Boolean(curCat&&(curCat.requires_subtype??curCat.requiresSubtype));
+  const subs=curCat&&reqSub&&Array.isArray(curCat.subtypes)?curCat.subtypes:[];
   if(subs.length&&!subs.some(s=>s.code===OB.act))OB.act='';
   if(!curCat||!subs.length)OB.act='';
   const canContinue=Boolean(curCat&&(!subs.length||OB.act));
-  return obTop('Select category',obCrumb())+`<div class="card"><div class="pg"><div class="fl"><label>Main category <em style="color:var(--et);font-style:normal">*</em></label><select onchange="OB.cat=this.value;OB.act='';view(false)"><option value="">Select a main category</option>${OB_API_CATS.map(c=>`<option value="${esc(c.code)}" ${c.code===OB.cat?'selected':''}>${esc(c.label||c.name||c.code)}</option>`).join('')}</select></div>${subs.length?`<div class="fl"><label>Activity type <em style="color:var(--et);font-style:normal">*</em></label><select onchange="OB.act=this.value;view(false)"><option value="">Select an activity type</option>${subs.map(a=>`<option value="${esc(a.code)}" ${a.code===OB.act?'selected':''}>${esc(a.label||a.name||a.code)}</option>`).join('')}</select></div>`:''}</div><div class="ft"><button class="btn p" ${canContinue?'':'disabled title="Select both Main Category and Activity Type to continue"'} onclick="obSelectCategory()">Continue</button></div>${canContinue?'':'<p class="mute" style="text-align:right;margin:8px 0 0">Select both Main Category and Activity Type to continue.</p>'}</div>`;
+  return obTop('Select category',obCrumb())+`<div class="card"><div class="pg"><div class="fl"><label>Main category <em style="color:var(--et);font-style:normal">*</em></label><select onchange="OB.cat=this.value;OB.act='';view(false)"><option value="">Select a main category</option>${OB_API_CATS.map(c=>`<option value="${esc(c.code)}" ${c.code===OB.cat?'selected':''}>${esc(c.label||c.name||c.code)}</option>`).join('')}</select></div>${subs.length?`<div class="fl"><label>Activity type <em style="color:var(--et);font-style:normal">*</em></label><select onchange="OB.act=this.value;view(false)"><option value="">Select an activity type</option>${subs.map(a=>`<option value="${esc(a.code)}" ${a.code===OB.act?'selected':''}>${esc(a.label||a.name||a.code)}</option>`).join('')}</select></div>`:''}</div><div class="ft"><button class="btn p" ${canContinue?'':'disabled title="Select both Main Category and Activity Type to continue"'} onclick="obSelectCategory()">Continue</button></div>${canContinue?'':'<p class="mute" style="text-align:right;margin:8px 0 0">'+(subs.length?'Select both Main Category and Activity Type to continue.':'Select a Main Category to continue.')+'</p>'}</div>`;
  }
  const acts=OB.cat&&CATS[OB.cat]?CATS[OB.cat]:[];
  if(!acts.includes(OB.act))OB.act='';
@@ -1446,24 +1764,23 @@ function obCat(){
 }
 async function obSelectCategory(){
  const apiCat=Array.isArray(OB_API_CATS)?OB_API_CATS.find(c=>c.code===OB.cat):null;
- const needsSub=apiCat?Boolean(apiCat.requiresSubtype&&Array.isArray(apiCat.subtypes)&&apiCat.subtypes.length):true;
+ const reqSub=apiCat?Boolean(apiCat.requires_subtype??apiCat.requiresSubtype):true;
+ const needsSub=apiCat?Boolean(reqSub&&Array.isArray(apiCat.subtypes)&&apiCat.subtypes.length):true;
  if(!OB.cat||(needsSub&&!OB.act))return toast('Please select both Main Category and Activity Type to continue.');
  persistOnboarding(curClientBrand());
  if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
-   const body={mainCategory:OB.cat,...(OB.act?{activityType:OB.act}:{})};
+   const body={mainCategory:OB.cat,...(OB.act&&needsSub?{activityType:OB.act}:{})};
    await apiCall('/client-onboarding/selection',{method:'PUT',body});
-   const qs=new URLSearchParams({mainCategory:OB.cat,...(OB.act?{activityType:OB.act}:{})});
+   OB._serverSyncedSelection=true;
+   const qs=new URLSearchParams({mainCategory:OB.cat,...(OB.act&&needsSub?{activityType:OB.act}:{})});
    const tpl=await apiCall('/client-onboarding/template?'+qs.toString()).catch(()=>null);
-   if(tpl&&Array.isArray(tpl.sections)&&tpl.sections.length){
-    OBS.length=0;
-    tpl.sections.forEach(sec=>{
-     OBS.push([sec.title,(sec.questions||[]).map(q=>[q.code,q.label,q.required?1:0,q.type==='textarea'?1:0])]);
-    });
+   if(applyApiObTemplate(tpl)){
     OB.sec=0;OB.done=[];
    }
   }catch(err){
-   if(err?.message)toast(err.message);
+   toast(err?.message||'Could not save onboarding category. Please try again.');
+   return;
   }
  }
  OB.step='form';
@@ -1512,15 +1829,28 @@ function adminActivityQGroupsCard(){
 }
 function obForm(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1),[t,qs]=secs[i],pct=Math.round((i+1)/tot*100);
 return obTop('Onboarding form',obCrumb())+`<div class="obh"><div class="ban"><b>${esc(t)}</b><div class="mono mute">Section ${i+1} of ${tot}</div></div><div style="text-align:right"><div class="mono mute" style="margin-bottom:6px">Progress: ${pct}%</div><div class="pbar"><i style="width:${pct}%"></i></div></div></div>
-<div class="card">${qs.map(q=>{const e=OB.err[q[0]],v=esc(OB.a[q[0]]);return `<div class="fl ${e?'bad':''}"><label><b style="font-weight:600">${esc(q[1])}</b></label>${q[2]?'<span class="mono" style="color:var(--et)">Required</span>':''}${q[3]?`<textarea placeholder="Your answer" oninput="OB.a['${q[0]}']=this.value">${v}</textarea>`:`<input placeholder="Your answer" value="${v}" oninput="OB.a['${q[0]}']=this.value">`}${e?'<small>This field is required.</small>':''}</div>`}).join('')}
-<div class="ft"><button class="btn" onclick="OB.err={};OB.step='sections';view(false)">Form sections</button><button class="btn" onclick="persistOnboarding(curClientBrand());toast('Draft saved')">Save draft</button><button class="btn p" onclick="obSubmit()">${i<tot-1?'Save and continue':'Save section'}</button></div></div>`}
-let obSubmit=function(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1);OB.err={};secs[i][1].forEach(q=>{if(q[2]&&!(OB.a[q[0]]||'').trim())OB.err[q[0]]=1});
+<div class="card">${qs.map(q=>{const e=OB.err[q[0]],qType=q[4]||(q[3]?'textarea':'text'),qOpts=Array.isArray(q[5])?q[5]:[];let inputHtml='';
+ if(qType==='single_select'&&qOpts.length){
+  inputHtml=`<select onchange="OB.a['${q[0]}']=this.value"><option value="">Select an option</option>${qOpts.map(o=>`<option value="${esc(o)}" ${OB.a[q[0]]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+ }else if(qType==='multi_select'&&qOpts.length){
+  const curArr=Array.isArray(OB.a[q[0]])?OB.a[q[0]]:[];
+  inputHtml=`<div class="ck">${qOpts.map(o=>`<label><input type="checkbox" ${curArr.includes(o)?'checked':''} onchange="toggleObMulti('${q[0]}',decodeURIComponent('${encodeURIComponent(o)}'),this.checked)"> ${esc(o)}</label>`).join('')}</div>`;
+ }else if(qType==='boolean'){
+  inputHtml=`<select onchange="setObBool('${q[0]}',this.value)"><option value="">Select</option><option value="true" ${OB.a[q[0]]===true?'selected':''}>نعم / Yes</option><option value="false" ${OB.a[q[0]]===false?'selected':''}>لا / No</option></select>`;
+ }else if(qType==='textarea'||q[3]){
+  inputHtml=`<textarea placeholder="Your answer" oninput="OB.a['${q[0]}']=this.value">${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}</textarea>`;
+ }else{
+  inputHtml=`<input placeholder="Your answer" value="${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}" oninput="OB.a['${q[0]}']=this.value">`;
+ }
+ return `<div class="fl ${e?'bad':''}"><label><b style="font-weight:600">${esc(q[1])}</b></label>${q[2]?'<span class="mono" style="color:var(--et)">Required</span>':''}${inputHtml}${e?'<small>This field is required.</small>':''}</div>`}).join('')}
+<div class="ft"><button class="btn" onclick="OB.err={};OB.step='sections';view(false)">Form sections</button><button class="btn" onclick="saveObDraft()">Save draft</button><button class="btn p" onclick="obSubmit()">${i<tot-1?'Save and continue':'Save section'}</button></div></div>`}
+let obSubmit=function(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1);OB.err={};secs[i][1].forEach(q=>{if(q[2]&&!hasObAnswer(OB.a[q[0]]))OB.err[q[0]]=1});
 if(Object.keys(OB.err).length){toast('Answer the required questions');return view(false)}
 if(!OB.done.includes(i))OB.done.push(i);if(i<tot-1){OB.sec=i+1;toast('Section saved')}else{OB.step='sections';toast('Last section saved')}persistOnboarding(curClientBrand());view(false);window.scrollTo(0,0)};
 function obSecs(){const secs=getActiveObSections(),tot=secs.length,d=OB.done.filter(x=>x<tot).length,pct=Math.round(d/tot*100),B={done:['ok','Done'],inc:['wn','Incomplete'],none:['','Not started']};
 return obTop('Form sections',obCrumb())+`<div class="obh"><span class="mute">Progress: ${d} of ${tot} sections complete · ${pct}%</span><div class="pbar" style="width:240px"><i style="width:${pct}%"></i></div></div>
 <div class="secg">${secs.map((x,i)=>{const b=B[secSt(i)];return `<button class="secbtn" onclick="OB.sec=${i};OB.step='form';view(false)"><span>${esc(x[0])}</span><span class="pill ${b[0]}">${b[1]}</span></button>`}).join('')}</div>
-<div class="ft" style="margin-top:20px"><button class="btn" onclick="persistOnboarding(curClientBrand());toast('Draft saved')">Save draft</button><button class="btn p" ${d<tot?'disabled title="Complete all sections first"':''} onclick="obFinish()">Submit onboarding</button></div>${d<tot?'<p class="mute" style="text-align:right;margin:8px 0 0">Complete every section to submit.</p>':''}`}
+<div class="ft" style="margin-top:20px"><button class="btn" onclick="saveObDraft()">Save draft</button><button class="btn p" ${d<tot?'disabled title="Complete all sections first"':''} onclick="obFinish()">Submit onboarding</button></div>${d<tot?'<p class="mute" style="text-align:right;margin:8px 0 0">Complete every section to submit.</p>':''}`}
 const NOTIF_STORE_KEY='orvia_custom_notifs_v1';
 function loadStoredNotifs(){try{const a=JSON.parse(localStorage.getItem(NOTIF_STORE_KEY)||'[]');return Array.isArray(a)?a:[]}catch{return[]}}
 function saveStoredNotif(item){
@@ -1552,7 +1882,7 @@ let obFinish=function(){
  toast('Onboarding submitted · Account Manager notified');
  render(false);
 };
-function obDone(){return obTop('Onboarding',obCrumb())+`<div class="note ok"><b>✓</b><span>Submitted. Your account manager has been notified and will prepare your brand brief.</span></div><div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><h2>Your answers</h2><span class="pill ok">Submitted</span></div><dl class="kv" style="margin:0 0 8px"><dt>Main category</dt><dd>${esc(OB.cat)}</dd><dt>Activity type</dt><dd>${esc(OB.act)}</dd></dl>${getActiveObSections().map(x=>`<div class="dash"></div><h2 style="font-size:16px">${esc(x[0])}</h2><dl class="kv" style="margin:12px 0 0">${x[1].map(q=>`<dt>${esc(q[1])}</dt><dd>${esc(OB.a[q[0]])||'—'}</dd>`).join('')}</dl>`).join('')}</div>`}
+function obDone(){return obTop('Onboarding',obCrumb())+`<div class="note ok"><b>✓</b><span>Submitted. Your account manager has been notified and will prepare your brand brief.</span></div><div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><h2>Your answers</h2><span class="pill ok">Submitted</span></div><dl class="kv" style="margin:0 0 8px"><dt>Main category</dt><dd>${esc(OB.cat)}</dd><dt>Activity type</dt><dd>${esc(OB.act||'—')}</dd></dl>${getActiveObSections().map(x=>`<div class="dash"></div><h2 style="font-size:16px">${esc(x[0])}</h2><dl class="kv" style="margin:12px 0 0">${x[1].map(q=>`<dt>${esc(q[1])}</dt><dd>${esc(formatObAnswer(OB.a[q[0]]))||'—'}</dd>`).join('')}</dl>`).join('')}</div>`}
 function obPage(){return OB.submitted?obDone():OB.step==='category'?obCat():OB.step==='sections'?obSecs():obForm()}
 function clientBrand(){const cb=curClientBrand(),b=D.brands.rows.find(x=>x.name===cb)||D.brands.rows[0]||{name:cb,status:'ACTIVE',industry:'—',accountManagerId:'—'},s=sg(b.name),SL={none:'Not started',uploaded:'Being prepared',am:'Being prepared',client:'Waiting for your decision',answered:'Your answer was sent',forwarded:s.out==='approved'?'Approved':'Revision in progress'}[s.st];
 return `<div class="ph"><div><span class="eb">Client</span><h1>Brands</h1><p>Your brand at a glance. This page is view-only.</p></div></div><div class="bh"><div class="lg">${esc(b.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="flex:1"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="font-size:26px">${esc(b.name)}</h1>${pill(b.status)}</div><div class="mute">${esc(b.industry||'—')}</div></div></div>
@@ -1889,9 +2219,9 @@ function markAllRead(){
  toast('All notifications marked as read');
  render(false);
 }
-function notifPage(){const R=S.role,q=S.q.toLowerCase(),cb=curClientBrand();let L=D.notifications.rows.map((r,i)=>({r,i})).filter(({r})=>(!r.to||r.to.includes(R))&&(R!=='client'||(r.title.includes(cb)&&!r.internal))).filter(({r})=>r.title.toLowerCase().includes(q)&&(S.nf!=='unread'||!r.isRead));
+function notifPage(){const R=S.role,q=S.q.toLowerCase(),cb=curClientBrand();let L=D.notifications.rows.map((r,i)=>({r,i})).filter(({r})=>(!r.to||r.to.includes(R))&&(R!=='client'||(((r.title||'')+' '+(r.message||'')).includes(cb)&&!r.internal))).filter(({r})=>((r.title||'')+' '+(r.message||'')).toLowerCase().includes(q)&&(S.nf!=='unread'||!r.isRead));
  return `<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>Notifications</h1><p>Press View to jump to the screen where you handle it. <span class="tag" style="margin-left:6px">Channel: In-app notifications</span> <span class="tag lc" style="margin-left:4px">Auto-refreshes every 30s</span></p></div><button class="btn" onclick="markAllRead()">Mark all as read</button></div><div class="seg" role="group" aria-label="Filter notifications" style="width:max-content;margin:0 0 16px">${['all','unread'].map(x=>`<button class="${S.nf===x?'on':''}" aria-pressed="${S.nf===x}" onclick="S.nf='${x}';view(false)">${x==='all'?'All':'Unread'}</button>`).join('')}</div>`+
- (L.length?`<div class="card" style="padding:8px 20px">${L.map(({r,i})=>`<div style="display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div style="min-width:220px;flex:1"><div style="font-weight:${r.isRead?500:700}">${esc(r.title)}</div><div class="mute" style="font-size:12px">${esc(r.createdAt)} · opens ${esc(DEST[(r.link||{k:'tasks'}).k]||'Tasks')}</div></div>${r.isRead?'<span class="pill">Read</span>':'<span class="pill in">Unread</span>'}${!r.isRead?`<button class="btn sm" onclick="markRead(${i})">Mark read</button>`:''}<button class="btn sm p" onclick="nview(${i})">View →</button></div>`).join('')}</div>`:`<div class="card empty"><span class="chip">${ic('bell')}</span><h2>All caught up</h2></div>`)}
+ (L.length?`<div class="card" style="padding:8px 20px">${L.map(({r,i})=>`<div style="display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div style="min-width:220px;flex:1"><div style="font-weight:${r.isRead?500:700}">${esc(r.title)}</div>${r.message&&r.message!==r.title?`<div style="font-size:13px;margin-top:2px">${esc(r.message)}</div>`:''}<div class="mute" style="font-size:12px;margin-top:2px">${esc(r.createdAt)} · opens ${esc(DEST[(r.link||{k:'tasks'}).k]||'Tasks')}</div></div>${r.isRead?'<span class="pill">Read</span>':'<span class="pill in">Unread</span>'}${!r.isRead?`<button class="btn sm" onclick="markRead(${i})">Mark read</button>`:''}<button class="btn sm p" onclick="nview(${i})">View →</button></div>`).join('')}</div>`:`<div class="card empty"><span class="chip">${ic('bell')}</span><h2>All caught up</h2></div>`)}
 PAGES.notifications=notifPage;
 const _sgo=sgo;sgo=function(a){const n=D.notifications.rows.length;_sgo(a);const r=D.notifications.rows[0];if(D.notifications.rows.length>n)r.link={k:'strategy',brand:S.brand}};
 const _obf=obFinish;obFinish=function(){_obf();D.notifications.rows[0].link={k:'onboarding',brand:curClientBrand()}};
@@ -1922,7 +2252,7 @@ const itTable=l=>l.length?`<div class="tw"><table><thead><tr><th scope="col">Ite
 const dp=(t,pl,kv,ex='',bt='')=>`${bk('S.det=null;view(false)',t)}<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>${t}</h1><div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">${pl}</div></div>${bt}</div>${kv===null?'':`<div class="card"><dl class="kv" style="margin:0">${kv}</dl></div>`}${ex}`;
 /* detail pages */
 function rowDet(k,i){const E=D[k],r=E.rows[i];if(!r)return null;const w=can(k),del=w&&!E.noDelete&&(k!=='users'||S.role==='admin'),ac=E.acts?E.acts(r):[];
- const ent=Object.entries(r).filter(([a])=>a!=='content'&&a!=='_id').map(([a,v])=>[esc(hum(a)),a==='status'||a==='isActive'?pill(v):(a==='accountUrl'||a==='websiteUrl')&&safeUrl(v)?`<a class="lk" href="${esc(safeUrl(v))}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>`:Array.isArray(v)?esc(v.join(', ')):esc(v)]);
+ const ent=Object.entries(r).filter(([a])=>a!=='content'&&a!=='_id'&&a!=='sourceSnapshot'&&a!=='brandServerId'&&a!=='errorMessage').map(([a,v])=>[esc(hum(a)),a==='status'||a==='isActive'?pill(v):(a==='accountUrl'||a==='websiteUrl')&&safeUrl(v)?`<a class="lk" href="${esc(safeUrl(v))}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>`:Array.isArray(v)?esc(v.join(', ')):esc(v)]);
  const platPlans=k==='platform'?PLANS.filter(p=>p.brand===r.brandId&&p.platform===r.accountName):[];
  const platPlansCard=k==='platform'?`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">Content plans on this platform (${platPlans.length})</h2>${platPlans.length?`<div class="tw"><table><thead><tr><th scope="col">Plan</th><th scope="col">Month</th><th scope="col">Campaigns</th><th scope="col">Items</th><th scope="col">Status</th></tr></thead><tbody>${platPlans.map(p=>`<tr><td><a class="lk" onclick="openD({t:'plan',id:${p.id}})">${esc(p.title)}</a></td><td>${esc(p.month||'—')}</td><td>${p.campaigns.length}</td><td>${p.items.length}</td><td>${pill(p.status||'DRAFT')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No content plans for this platform account yet.</p>'}</div>`:'';
  const ex=(k==='briefs'?renderBriefContent(r):(r.content?`<div class="card" style="margin-top:16px"><div class="mono mute" style="margin-bottom:8px">content (JSON)</div><pre>${esc(JSON.stringify(r.content,null,2))}</pre></div>`:''))+platPlansCard+(k==='platform'?`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">Content items on this platform</h2>${itTable(brItems(r.brandId).filter(([x])=>x.platform===r.accountName))}</div>`:'');
@@ -1988,7 +2318,7 @@ const detPage=()=>{
 const _v=view,_go=go,_sr=setRole,_gt=goTo,_act=act,_ed=E_del,_sp=subPage;
 view=function(sk=true){enforceRoleRoute();const v=$('#view');if(S.det&&v){let h=null;try{h=detPage()}catch{/* ignore */}if(h){v.innerHTML=h;return}S.det=null}_v(sk)};
 go=p=>{S.det=null;_go(p)};setRole=r=>{S.det=null;_sr(r)};goTo=l=>{S.det=null;_gt(l)};
-act=(k,i,a)=>{if(a==='view'&&k!=='brands'&&D[k].rows[i]){const r=D[k].rows[i];openD({t:'row',k,i});if(k==='briefs'&&r?._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){apiCall('/brand-briefs/'+r._id).then(fresh=>{const mapped=normalizeBriefRow(fresh,r.brandId);if(mapped){Object.assign(r,mapped);if(S.det?.t==='row'&&S.det?.k==='briefs'&&S.det?.i===i)view(false)}}).catch(()=>{})}return}return _act(k,i,a)};
+act=(k,i,a)=>{if(a==='view'&&k!=='brands'&&D[k].rows[i]){const r=D[k].rows[i];openD({t:'row',k,i});if(k==='briefs'&&r?._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){apiCall('/brand-briefs/'+r._id).then(fresh=>{const mapped=normalizeBriefRow(fresh,r.brandId);if(mapped){const merged=mergeBriefRow(r,mapped);Object.assign(r,merged);saveBriefToCache(r);if(S.det?.t==='row'&&S.det?.k==='briefs'&&S.det?.i===i)view(false)}}).catch(()=>{})}return}return _act(k,i,a)};
 E_del=(k,i)=>{S.det=null;_ed(k,i)};
 tdet=id=>openD({t:'task',id});teamView=n=>openD({t:'team',n});
 subPage=b=>S.sub==='platforms'?bk("S.sub=null;S.q='';view(false)",'Social media platforms',b.name,[['Brands',"S.sub=null;S.q='';S.brand=null;view(false)"],[b.name,"S.sub=null;S.q='';view(false)"]])+platformsPage(b):_sp(b);
@@ -3104,6 +3434,13 @@ async function hydrateFromBackend(){
  try{
   const me=await apiCall('/auth/me').catch(()=>null);
   if(!me){clearApiTokens();return}
+  const meRole=me.role?.name||me.role;
+  const meTitle=me.jobTitle?.name||'';
+  if(meRole==='EMPLOYEE'&&/content\s*creator/i.test(meTitle)&&S.role!=='cc'){
+   S.role='cc';
+   if(me.fullName){ME.cc=[me.fullName,meTitle];MEN.cc=me.fullName}
+   render(false);
+  }
   if(me.email){
    const stored=loadProfilesMap()[String(me.email).trim().toLowerCase()]||{};
    if(me.phone&&stored.phone===undefined)saveProfileStore(me.email,{phone:me.phone});
@@ -3175,7 +3512,22 @@ async function hydrateFromBackend(){
     bList.forEach(b=>{
      API_CACHE.brandsByName[b.name]=b.id;
      BR.push(b.name);
-     D.brands.rows.push({_id:b.id,name:b.name,industry:b.industry||'General',websiteUrl:b.websiteUrl||'',description:b.description||'',teamId:b.team?.name||T[0]||'—',accountManagerId:b.accountManager?.fullName||MEN.am,status:(b.status||'ACTIVE').toUpperCase(),email:b.client?.email||'',clientId:b.client?.fullName||''});
+     const obStatus=b.onboarding?.status?String(b.onboarding.status).toUpperCase():null;
+     D.brands.rows.push({
+      _id:b.id,name:b.name,industry:b.industry||'General',websiteUrl:b.websiteUrl||'',description:b.description||'',
+      teamId:b.team?.name||T[0]||'—',accountManagerId:b.accountManager?.fullName||MEN.am,
+      status:(b.status||'ACTIVE').toUpperCase(),email:b.client?.email||'',clientId:b.client?.fullName||'',
+      onboardingStatus:obStatus,
+      onboardingCategory:b.onboarding?.mainCategory||'',
+      onboardingActivity:b.onboarding?.activityType||'',
+      onboardingSubmittedAt:b.onboarding?.submittedAt||null,
+     });
+     if(obStatus){
+      const prev=OB_BY_BRAND[b.name]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
+      OB_BY_BRAND[b.name]={...prev,cat:b.onboarding.mainCategory||prev.cat,act:b.onboarding.activityType||prev.act,submitted:obStatus==='SUBMITTED'};
+     }else if(S.role!=='client'&&OB_BY_BRAND[b.name]){
+      OB_BY_BRAND[b.name].submitted=false;
+     }
     });
     if(S.role==='client'){
      S.clientBrand=bList[0].name;
@@ -3239,27 +3591,30 @@ async function hydrateFromBackend(){
   if(briefsData){
    const brfList=Array.isArray(briefsData)?briefsData:(briefsData.briefs||[]);
    D.briefs.rows=brfList.map(bf=>normalizeBriefRow(bf)).filter(Boolean);
+   D.briefs.rows.forEach(saveBriefToCache);
+  }else if(S.role==='cc'||S.role==='emp'){
+   // Backend GET /brand-briefs is restricted from EMPLOYEE while GET /brand-briefs/:id allows EMPLOYEE.
+   // Hydrate cached briefs belonging to this user's accessible brands and verify live status via GET /brand-briefs/:id.
+   const cachedEntries=Object.values(loadBriefCache()).filter(cb=>
+    cb&&D.brands.rows.some(b=>briefMatchesBrand(cb,b.name))
+   );
+   if(cachedEntries.length){
+    const verified=await Promise.all(cachedEntries.map(async cb=>{
+     if(!cb._id)return cb;
+     const fresh=await apiCall('/brand-briefs/'+cb._id).catch(()=>null);
+     if(!fresh)return cb;
+     const mapped=normalizeBriefRow(fresh,cb.brandId);
+     const merged=mergeBriefRow(cb,mapped);
+     saveBriefToCache(merged);
+     return merged;
+    }));
+    D.briefs.rows=verified.filter(Boolean);
+   }else{
+    D.briefs.rows=[];
+   }
   }
   if(stratsData){
-   const sList=Array.isArray(stratsData)?stratsData:(stratsData.strategies||[]);
-   if(sList.length){
-    D.strategies.rows=[];
-    sList.forEach(st=>{
-     const bName=st.brand?.name||D.brands.rows.find(b=>b._id===st.brandId)?.name||BR[0]||'—';
-     const latest=(st.versions||[])[0];
-     API_CACHE.strategiesByBrand[bName]={id:st.id,versionId:latest?.id};
-     D.strategies.rows.push({_id:st.id,brandId:bName,title:st.title,updatedAt:st.updatedAt?String(st.updatedAt).slice(0,10):TODAY});
-     const stMap={DRAFT:'uploaded',PENDING_ACCOUNT_MANAGER:'am',PENDING_CLIENT:'client',CHANGES_REQUESTED:'forwarded',APPROVED:'forwarded'};
-     STR[bName]={
-      _id:st.id,_versionId:latest?.id,
-      st:stMap[st.status]||'uploaded',
-      out:st.status==='APPROVED'?'approved':st.status==='CHANGES_REQUESTED'?'rejected':null,
-      v:latest?.version||1,file:latest?.fileName||st.title+'.pdf',
-      reason:latest?.feedback?.[0]?.message||'',
-      log:(st.versions||[]).map(v=>`v${v.version} uploaded · ${v.uploadedBy?.fullName||'Content Creator'}`)
-     };
-    });
-   }
+   applyApiStrategies(stratsData);
   }
   if(tasksData){
    const tkList=Array.isArray(tasksData)?tasksData:(tasksData.tasks||[]);
@@ -3334,16 +3689,32 @@ async function hydrateFromBackend(){
     apiCall('/client-onboarding/categories').catch(()=>null),
     apiCall('/client-onboarding/me').catch(()=>null),
    ]);
-   if(catData&&Array.isArray(catData.mainCategories)&&catData.mainCategories.length){
-    OB_API_CATS=catData.mainCategories;
+   const apiCats=catData?.categories||catData?.mainCategories;
+   if(Array.isArray(apiCats)&&apiCats.length){
+    OB_API_CATS=apiCats;
    }
-   if(obData){
-    if(obData.mainCategory)OB.cat=obData.mainCategory;
-    if(obData.activityType)OB.act=obData.activityType;
-    if(obData.status==='SUBMITTED')OB.submitted=true;
-    if(Array.isArray(obData.answers)){
-     obData.answers.forEach(ans=>{OB.a[ans.questionCode]=typeof ans.answer==='string'?ans.answer:JSON.stringify(ans.answer)});
+   const obObj=obData&&(Object.prototype.hasOwnProperty.call(obData,'onboarding')?obData.onboarding:obData);
+   if(obObj&&typeof obObj==='object'&&obObj.mainCategory){
+    OB.cat=obObj.mainCategory;
+    OB.act=obObj.activityType||'';
+    OB.submitted=obObj.status==='SUBMITTED';
+    OB._serverSyncedSelection=true;
+    OB.a={};
+    if(Array.isArray(obObj.answers)){
+     obObj.answers.forEach(ans=>{OB.a[ans.questionCode]=ans.answer});
     }
+    const apiCat=Array.isArray(OB_API_CATS)?OB_API_CATS.find(c=>c.code===OB.cat):null;
+    const reqSub=apiCat?Boolean(apiCat.requires_subtype??apiCat.requiresSubtype):false;
+    const qs=new URLSearchParams({mainCategory:OB.cat,...(OB.act&&reqSub?{activityType:OB.act}:{})});
+    const tpl=await apiCall('/client-onboarding/template?'+qs.toString()).catch(()=>null);
+    if(applyApiObTemplate(tpl)){
+     OB.done=OBS.map(([,qsList],idx)=>qsList.some(q=>hasObAnswer(OB.a[q[0]]))?idx:-1).filter(idx=>idx>=0);
+    }
+    OB.step=OB.submitted?'sections':(OB.done.length?'sections':'form');
+    persistOnboarding(curClientBrand());
+   }else if(obData&&obData.onboarding===null){
+    OB.step='category';OB.cat='';OB.act='';OB.sec=0;OB.a={};OB.done=[];OB.err={};OB.submitted=false;OB._serverSyncedSelection=false;
+    persistOnboarding(curClientBrand());
    }
   }
   view(false);
@@ -3437,12 +3808,19 @@ const NOTIF_POLL_MS=30000;
 let _notifPollTimer=null;
 function applyApiNotifications(notifsData){
  if(!notifsData)return false;
- const nList=Array.isArray(notifsData)?notifsData:(notifsData.notifications||[]);
- if(!nList.length)return false;
+ const hasExplicitList=Array.isArray(notifsData)||Array.isArray(notifsData.notifications);
+ if(!hasExplicitList)return false;
+ const nList=Array.isArray(notifsData)?notifsData:notifsData.notifications;
  D.notifications.rows=nList.map(n=>{
   const title=n.title||n.message||'Notification';
-  const low=(String(n.type||'')+' '+title).toLowerCase();
-  const brandFromData=n.data?.brandName||D.brands.rows.find(b=>title.includes(b.name))?.name||'';
+  const message=n.message&&n.message!==title?n.message:'';
+  const low=(String(n.type||'')+' '+title+' '+message).toLowerCase();
+  const brandFromId=n.data?.brandId?D.brands.rows.find(b=>Number(b._id)===Number(n.data.brandId))?.name:'';
+  const brandFromData=n.data?.brandName||brandFromId||D.brands.rows.find(b=>(title+' '+message).includes(b.name))?.name||'';
+  if((String(n.type||'').toUpperCase()==='ONBOARDING_SUBMITTED'||low.includes('onboarding'))&&brandFromData){
+   const bRow=D.brands.rows.find(b=>b.name===brandFromData);
+   if(bRow&&bRow.onboardingStatus!=='SUBMITTED')bRow.onboardingStatus='SUBMITTED';
+  }
   const link=low.includes('onboarding')||low.includes('brief')
    ?{k:'onboarding',brand:brandFromData||BR[0]||''}
    :low.includes('strategy')
@@ -3453,14 +3831,16 @@ function applyApiNotifications(notifsData){
       ?{k:'review',brand:brandFromData||BR[0]||''}
       :{k:'tasks'};
   return {
-   _id:n.id,title,
+   _id:n.id,title,message,type:n.type||'',
    createdAt:n.createdAt?String(n.createdAt).slice(0,16).replace('T',' '):'just now',
    isRead:Boolean(n.isRead),link
   };
  });
- loadStoredNotifs().slice().reverse().forEach(sn=>{
-  if(sn?.title&&!D.notifications.rows.some(x=>x.title===sn.title))D.notifications.rows.unshift(sn);
- });
+ if(!getApiToken()||S.offlineMode){
+  loadStoredNotifs().slice().reverse().forEach(sn=>{
+   if(sn?.title&&!D.notifications.rows.some(x=>x.title===sn.title))D.notifications.rows.unshift(sn);
+  });
+ }
  return true;
 }
 async function refreshNotifications(){
@@ -3536,15 +3916,20 @@ save=function(k,i){
     const jobTitleId=API_CACHE.jobTitles[row.jobTitleId]||null;
     const teamId=API_CACHE.teamsByName[row.teamId]||null;
     if(i==null&&beforeLen<E.rows.length){
-     const pwd=S._pendingUserPassword||'';
      const sendInvite=S._pendingUserInvite!==false;
-     delete S._pendingUserPassword;delete S._pendingUserInvite;
-     const body={fullName:row.fullName,email:row.email,password:pwd,roleName,sendInvite};
+     delete S._pendingUserInvite;
+     const autoPw=genAutoPassword(14);
+     const body={fullName:row.fullName,email:row.email,password:autoPw,roleName,sendInvite};
      if(jobTitleId)body.jobTitleId=jobTitleId;else if(row.jobTitleId&&roleName!=='ADMIN')body.customJobTitle=row.jobTitleId;
      if(teamId)body.teamId=teamId;
      const created=await apiCall('/users',{method:'POST',body});
      if(created?.id){row._id=created.id;API_CACHE.usersByName[row.fullName]=created.id}
-     toast(sendInvite?(created?.invitationSent?'User added · invitation email sent':'User added · invitation email could not be sent'):'User added');
+     const tempPw=created?.temporaryPassword||created?.generatedPassword||created?.password||autoPw;
+     if(tempPw){
+      S._lastGeneratedCredentials={kind:'users',name:row.fullName,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
+      showCredentialsModal(S._lastGeneratedCredentials);
+     }
+     toast(created?.invitationSent?'User added · password generated & email sent':'User added · password auto-generated');
     }else if(prevRow?._id){
      const body={fullName:row.fullName,email:row.email,roleName};
      if(jobTitleId)body.jobTitleId=jobTitleId;else if(row.jobTitleId&&roleName!=='ADMIN')body.customJobTitle=row.jobTitleId;
@@ -3555,7 +3940,6 @@ save=function(k,i){
     const teamId=API_CACHE.teamsByName[row.teamId];
     const accountManagerId=API_CACHE.usersByName[row.accountManagerId];
     if(i==null&&beforeLen<E.rows.length){
-     delete S._pendingBrandPassword;
      const body={
       name:row.name,
       industry:row.industry||null,
@@ -3569,6 +3953,12 @@ save=function(k,i){
      const created=await apiCall('/brands',{method:'POST',body});
      const createdBrand=created?.brand||created;
      if(createdBrand?.id){row._id=createdBrand.id;API_CACHE.brandsByName[row.name]=createdBrand.id}
+     const tempPw=created?.clientTemporaryPassword||created?.temporaryPassword||'';
+     if(tempPw){
+      S._lastGeneratedCredentials={kind:'brands',name:row.name,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
+      showCredentialsModal(S._lastGeneratedCredentials);
+     }
+     toast(created?.invitationSent?'Brand created · password generated & email sent':'Brand created · password auto-generated');
     }else if(prevRow?._id){
      await apiCall('/brands/'+prevRow._id,{method:'PATCH',body:{name:row.name,industry:row.industry||null,websiteUrl:row.websiteUrl||null,description:row.description||null,status:(row.status||'ACTIVE').toLowerCase(),teamId:teamId||null,accountManagerId:accountManagerId||null}});
     }
@@ -3582,7 +3972,7 @@ save=function(k,i){
       try{
        const updated=await apiCall('/brand-briefs/'+prevRow._id,{method:'PATCH',body});
        const mapped=normalizeBriefRow(updated,row.brandId);
-       if(mapped)Object.assign(row,mapped);
+       if(mapped){Object.assign(row,mergeBriefRow(row,mapped));saveBriefToCache(row)}
        view(false);
       }catch(briefErr){
        Object.assign(row,prevRow);
@@ -3743,13 +4133,15 @@ const _origUpS=upS;
 upS=function(inp){
  const f=inp.files?.[0];
  _origUpS(inp);
- if(!f||!getApiToken())return;
+ if(!f||!getApiToken()||S.offlineMode)return;
  const bName=S.brand;
- const brandId=API_CACHE.brandsByName[bName];
+ const brandId=API_CACHE.brandsByName[bName]||D.brands.rows.find(b=>b.name===bName)?._id;
  if(!brandId)return;
  (async()=>{
   try{
    let stratInfo=API_CACHE.strategiesByBrand[bName];
+   const curS=sg(bName);
+   if(!stratInfo?.id&&curS?._id)stratInfo={id:curS._id,versionId:curS._versionId};
    if(!stratInfo?.id){
     const created=await apiCall('/strategies',{method:'POST',body:{brandId,title:bName+' Strategy'}});
     if(created?.id)stratInfo={id:created.id};
@@ -3758,7 +4150,17 @@ upS=function(inp){
     const fd=new FormData();
     fd.append('file',f);
     const ver=await apiCall('/strategies/'+stratInfo.id+'/versions',{method:'POST',body:fd,isForm:true});
-    API_CACHE.strategiesByBrand[bName]={id:stratInfo.id,versionId:ver?.id};
+    API_CACHE.strategiesByBrand[bName]={id:stratInfo.id,versionId:ver?.id||null};
+    curS._id=stratInfo.id;
+    curS._versionId=ver?.id||null;
+    curS._urlVersionId=ver?.id||null;
+    if(ver?.fileName)curS.file=ver.fileName;
+    if(ver?.version)curS.v=ver.version;
+    if(Array.isArray(curS.versions)&&curS.versions.length&&ver?.id){
+     curS.versions[curS.versions.length-1].id=ver.id;
+     curS.versions[curS.versions.length-1].strategyId=stratInfo.id;
+    }
+    view(false);
    }
   }catch(err){
    if(err?.message)toast(err.message);
@@ -3768,36 +4170,134 @@ upS=function(inp){
 
 const _origSgo=sgo;
 sgo=function(a){
- const bName=S.brand;
+ const bName=S.brand||(S.role==='client'?curClientBrand():'');
  const reason=($('#rs')||{}).value||'';
  _origSgo(a);
- if(!getApiToken())return;
+ if(!getApiToken()||S.offlineMode)return;
+ const curS=sg(bName);
  const stratInfo=API_CACHE.strategiesByBrand[bName];
- if(!stratInfo?.id||!stratInfo?.versionId)return;
+ const stratId=curS?._id||stratInfo?.id;
+ const verId=curS?._versionId||stratInfo?.versionId;
+ if(!stratId||!verId)return;
  if(a==='client'||a==='approve'){
-  apiCall(`/strategies/${stratInfo.id}/versions/${stratInfo.versionId}/approve`,{method:'POST',body:{comment:null}}).catch(err=>{if(err?.message)toast(err.message)});
+  apiCall(`/strategies/${stratId}/versions/${verId}/approve`,{method:'POST',body:{comment:null}}).then(res=>{
+   if(res?.strategyStatus==='APPROVED'){curS.st='forwarded';curS.out='approved';curS.sentToClient=true;view(false)}
+   else if(res?.strategyStatus==='PENDING_CLIENT'){curS.st='client';curS.sentToClient=true;view(false)}
+  }).catch(err=>{if(err?.message)toast(err.message)});
  }else if(a==='reject'||a==='am_reject'){
-  apiCall(`/strategies/${stratInfo.id}/versions/${stratInfo.versionId}/feedback`,{method:'POST',body:{message:reason}}).catch(err=>{if(err?.message)toast(err.message)});
+  apiCall(`/strategies/${stratId}/versions/${verId}/feedback`,{method:'POST',body:{message:reason}}).catch(err=>{if(err?.message)toast(err.message)});
  }
 };
 
+const _obFetchTs={};
+function ensureBrandOnboardingLoaded(brandName){
+ if(!brandName||!getApiToken()||S.offlineMode)return;
+ const bRow=D.brands.rows.find(b=>b.name===brandName);
+ if(!bRow?._id)return;
+ const nowMs=Date.now();
+ if(_obFetchTs[bRow._id]&&nowMs-_obFetchTs[bRow._id]<5000)return;
+ _obFetchTs[bRow._id]=nowMs;
+ apiCall('/client-onboarding/brand/'+bRow._id).then(res=>{
+  if(!res)return;
+  const ob=res.onboarding;
+  const prevStatus=bRow.onboardingStatus;
+  const prevQaLen=(bRow.onboardingQa||[]).length;
+  bRow.onboardingStatus=ob?.status?String(ob.status).toUpperCase():null;
+  bRow.onboardingCategory=ob?.mainCategory||'';
+  bRow.onboardingActivity=ob?.activityType||'';
+  bRow.onboardingSubmittedAt=ob?.submittedAt||null;
+  bRow.onboardingQa=Array.isArray(res.questionsAndAnswers)?res.questionsAndAnswers:[];
+  if(bRow.onboardingStatus==='SUBMITTED'){
+   const prev=OB_BY_BRAND[brandName]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
+   OB_BY_BRAND[brandName]={...prev,cat:bRow.onboardingCategory||prev.cat,act:bRow.onboardingActivity||prev.act,submitted:true};
+  }
+  if((bRow.onboardingStatus!==prevStatus||bRow.onboardingQa.length!==prevQaLen)&&S.brand===brandName&&S.sub==='brief'){
+   view(false);
+  }
+ }).catch(()=>{});
+}
+
+function collectObAnswersPayload(sectionIdx=null){
+ const secs=getActiveObSections();
+ const targetSecs=sectionIdx===null?secs:(secs[sectionIdx]?[secs[sectionIdx]]:[]);
+ const seen=new Set();
+ const answers=[];
+ targetSecs.forEach(([,qs])=>{
+  (qs||[]).forEach(q=>{
+   const code=q[0];
+   if(seen.has(code))return;
+   const val=OB.a[code];
+   if(!hasObAnswer(val))return;
+   seen.add(code);
+   answers.push({questionCode:code,answer:val});
+  });
+ });
+ return answers;
+}
+
+async function syncOnboardingSelectionAndAnswers(sectionIdx=null){
+ if(!getApiToken()||S.offlineMode)return;
+ const apiCat=Array.isArray(OB_API_CATS)?OB_API_CATS.find(c=>c.code===OB.cat):null;
+ const reqSub=apiCat?Boolean(apiCat.requires_subtype??apiCat.requiresSubtype):false;
+ const selBody={mainCategory:OB.cat,...(OB.act&&(reqSub||!apiCat)?{activityType:OB.act}:{})};
+ if(!OB._serverSyncedSelection&&OB.cat){
+  await apiCall('/client-onboarding/selection',{method:'PUT',body:selBody});
+  OB._serverSyncedSelection=true;
+ }
+ const answers=collectObAnswersPayload(sectionIdx);
+ if(answers.length){
+  await apiCall('/client-onboarding/answers',{method:'PUT',body:{answers}});
+ }
+}
+
+async function saveObDraft(){
+ persistOnboarding(curClientBrand());
+ if(getApiToken()&&!S.offlineMode){
+  try{
+   await syncOnboardingSelectionAndAnswers(null);
+   toast('Draft saved');
+  }catch(err){
+   toast(err?.message||'Could not save draft to server.');
+  }
+  return;
+ }
+ toast('Draft saved');
+}
+
 const _origObSubmit=obSubmit;
-obSubmit=function(){
+obSubmit=async function(){
  const secIdx=OB.sec;
  _origObSubmit();
- if(!getApiToken())return;
- const answers=OBS[secIdx][1].filter(q=>(OB.a[q[0]]||'').trim()).map(q=>({questionCode:q[0],answer:OB.a[q[0]]}));
- if(answers.length){
-  apiCall('/client-onboarding/selection',{method:'PUT',body:{mainCategory:OB.cat,activityType:OB.act}}).catch(()=>{});
-  apiCall('/client-onboarding/answers',{method:'PUT',body:{answers}}).catch(()=>{});
+ if(Object.keys(OB.err||{}).length)return;
+ if(!getApiToken()||S.offlineMode)return;
+ try{
+  await syncOnboardingSelectionAndAnswers(secIdx);
+ }catch(err){
+  toast(err?.message||'Could not save onboarding answers.');
  }
 };
 
 const _origObFinish=obFinish;
-obFinish=function(){
- _origObFinish();
- if(getApiToken()){
-  apiCall('/client-onboarding/submit',{method:'POST'}).catch(()=>{});
+obFinish=async function(){
+ if(!getApiToken()||S.offlineMode){
+  return _origObFinish();
+ }
+ const cb=curClientBrand();
+ try{
+  await syncOnboardingSelectionAndAnswers(null);
+  await apiCall('/client-onboarding/submit',{method:'POST'});
+  OB.submitted=true;
+  persistOnboarding(cb);
+  const bRow=D.brands.rows.find(b=>b.name===cb);
+  if(bRow){
+   bRow.onboardingStatus='SUBMITTED';
+   bRow.onboardingCategory=OB.cat;
+   bRow.onboardingActivity=OB.act;
+  }
+  toast('Onboarding submitted · Account Manager notified');
+  render(false);
+ }catch(err){
+  toast(err?.message||'Could not submit onboarding. Please try again.');
  }
 };
 
@@ -3873,9 +4373,11 @@ gen=async function(regenerate=false){
   const res=await apiCall('/brand-briefs/'+brandId+'/generate',{method:'POST'});
   const mapped=normalizeBriefRow(res,bs.target);
   if(mapped){
+   if(Number(brandId)>0)mapped.brandServerId=Number(brandId);
    const existingIdx=D.briefs.rows.findIndex(r=>r._id&&mapped._id&&r._id===mapped._id);
-   if(existingIdx>=0)D.briefs.rows[existingIdx]=mapped;
+   if(existingIdx>=0)D.briefs.rows[existingIdx]=mergeBriefRow(D.briefs.rows[existingIdx],mapped);
    else D.briefs.rows.unshift(mapped);
+   saveBriefToCache(existingIdx>=0?D.briefs.rows[existingIdx]:mapped);
   }
   S.briefGenBusy=false;
   toast('Brand Brief generated successfully.');
@@ -3898,8 +4400,15 @@ D.users.run=function(a,r){
 const _origBriefsRun=D.briefs.run;
 D.briefs.run=async function(a,r){
  if(!r)return;
- if(!getApiToken()||S.offlineMode||!r._id)return _origBriefsRun.call(D.briefs,a,r);
+ if(!getApiToken()||S.offlineMode||!r._id){
+  _origBriefsRun.call(D.briefs,a,r);
+  saveBriefToCache(r);
+  return;
+ }
  const prevStatus=r.status;
+ const prevBrandId=r.brandId;
+ const prevBrandServerId=r.brandServerId||API_CACHE.brandsByName[r.brandId]||D.brands.rows.find(b=>b.name===r.brandId)?._id;
+ const targetStatus=a==='nc'?'NEEDS_CHANGES':'APPROVED';
  try{
   let updated;
   if(a==='nc'){
@@ -3909,9 +4418,14 @@ D.briefs.run=async function(a,r){
    updated=await apiCall('/brand-briefs/'+r._id+'/approve',{method:'POST',body:{comment:null}});
    toast('Brand Brief approved successfully.');
   }
-  const mapped=normalizeBriefRow(updated,r.brandId);
-  if(mapped)Object.assign(r,mapped);
-  else r.status=a==='nc'?'NEEDS_CHANGES':'APPROVED';
+  const mapped=normalizeBriefRow(updated,prevBrandId);
+  const merged=mergeBriefRow(r,mapped);
+  Object.assign(r,merged,{
+   status:merged?.status&&['APPROVED','NEEDS_CHANGES','GENERATED','REJECTED'].includes(merged.status)?merged.status:targetStatus,
+   brandId:(prevBrandId&&prevBrandId!=='—')?prevBrandId:(merged?.brandId||S.brand||'—'),
+   ...(prevBrandServerId?{brandServerId:prevBrandServerId}:{}),
+  });
+  saveBriefToCache(r);
   view(false);
  }catch(err){
   r.status=prevStatus;
@@ -4305,4 +4819,4 @@ else if(window.location.hash==='#landing'||window.location.hash==='#home')S.auth
 
 applyTheme();
 render();
-Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,submitTaskModal,confirmSubmitTask,reviewChangesModal,attachTaskModal,confirmAttachTask,roleCh,save,obSelectCategory,obSubmit,obFinish,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
+Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,submitTaskModal,confirmSubmitTask,reviewChangesModal,attachTaskModal,confirmAttachTask,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
