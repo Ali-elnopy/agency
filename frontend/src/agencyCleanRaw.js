@@ -1932,11 +1932,118 @@ const dl=t=>{
  const dTag=delta?` (${delta>0?'+':''}${delta}d shifted)`:'';
  return `<span class="mono" style="${isOd(t)?'color:var(--et);font-weight:700':''}">${esc(t.eff)}</span>${t.eff!==t.planned?`<div class="mute" style="font-size:11px">planned ${esc(t.planned)}${esc(dTag)}</div>`:''}`;
 };
-function tact(t){const R=S.role,mine=t.assignee===MEN[R],a=[];
- if(mine){if(t.status==='TODO'&&t.kind!=='REVIEW')a.push(['Start','IN_PROGRESS']);if(t.status==='NEEDS_CHANGES')a.push(['Resume','IN_PROGRESS']);
-  if(t.status==='IN_PROGRESS')a.push(t.kind==='CREATION'?['Submit','SUBMITTED']:['Complete','COMPLETED']);if(t.status==='IN_REVIEW')a.push(['Approve','COMPLETED'],['Request changes','NEEDS_CHANGES'])}
- if(R==='am'&&!DONE4.includes(t.status))a.push(['Cancel','CANCELLED']);return a}
-const TASK_TRANSITIONS={TODO:['IN_PROGRESS','CANCELLED'],IN_PROGRESS:['SUBMITTED','COMPLETED','CANCELLED'],SUBMITTED:['IN_REVIEW','COMPLETED','NEEDS_CHANGES','CANCELLED'],IN_REVIEW:['COMPLETED','NEEDS_CHANGES','CANCELLED'],NEEDS_CHANGES:['IN_PROGRESS','CANCELLED'],COMPLETED:[],CANCELLED:[]};
+function showModalBannerError(elId,msg){
+ const el=document.getElementById(elId);
+ if(!el)return;
+ if(msg){el.textContent=msg;el.style.display='flex'}
+ else{el.textContent='';el.style.display='none'}
+}
+function findTaskById(id){
+ const num=Number(id);
+ if(!Number.isSafeInteger(num)||num<=0)return null;
+ return TK.find(x=>Number(x._id||x.id)===num)||null;
+}
+function isValidWorkUrl(u){
+ const s=String(u||'').trim();
+ if(!s||/\s/.test(s))return false;
+ try{
+  const parsed=new URL(s);
+  if(parsed.protocol!=='http:'&&parsed.protocol!=='https:')return false;
+  return Boolean(parsed.hostname&&(parsed.hostname==='localhost'||parsed.hostname.includes('.')));
+ }catch{return false}
+}
+function syncSingleTaskCache(t){
+ if(!t)return;
+ const tid=Number(t._id||t.id||0);
+ if(!tid)return;
+ t.id=tid;
+ t._id=tid;
+ const uid=Number(t.assignedTo||t.assigneeId||0)||null;
+ t.assignedTo=uid;
+ t.assigneeId=uid;
+ const wl=String(t.workLink||t.submissionUrl||'').trim();
+ t.workLink=wl;
+ t.submissionUrl=wl;
+ API_CACHE.tasksById=API_CACHE.tasksById||{};
+ API_CACHE.tasksById[tid]=t;
+ const itemId=Number(t.contentItemId||0);
+ if(itemId&&typeof PLAT_UI!=='undefined'){
+  PLAT_UI.tasksByItemId=PLAT_UI.tasksByItemId||{};
+  const entry=PLAT_UI.tasksByItemId[itemId]||(PLAT_UI.tasksByItemId[itemId]={creationTask:null,reviewTask:null});
+  const slotData={
+   id:tid,
+   contentItemId:itemId,
+   assignedTo:uid,
+   assigneeName:t.assignee||(uid?API_CACHE.usersById[uid]:'')||'Unassigned',
+   status:t.status||'TODO',
+   workLink:wl,
+   submissionUrl:wl,
+  };
+  if(t.kind==='CREATION'){
+   if(!entry.creationTask||Number(entry.creationTask.id)===tid)entry.creationTask=slotData;
+  }else if(t.kind==='REVIEW'){
+   if(!entry.reviewTask||Number(entry.reviewTask.id)===tid)entry.reviewTask=slotData;
+  }
+ }
+}
+function isTaskAssignee(t){
+ if(!t)return false;
+ const tAssigneeId=t.assignedTo!=null?Number(t.assignedTo):(t.assigneeId!=null?Number(t.assigneeId):null);
+ if(S.currentUserId!=null&&tAssigneeId!=null&&tAssigneeId>0){
+  return tAssigneeId===Number(S.currentUserId);
+ }
+ if(typeof isLiveApi==='function'&&isLiveApi()&&S.currentUserId!=null&&tAssigneeId!=null){
+  return false;
+ }
+ const meName=String(MEN[S.role]||'').trim().toLowerCase();
+ return Boolean(meName&&String(t.assignee||'').trim().toLowerCase()===meName);
+}
+function findPairedCreationTask(t){
+ if(!t)return null;
+ if(t.kind==='CREATION')return t;
+ if(t.after){const byAfter=findTaskById(t.after);if(byAfter)return byAfter}
+ if(t.contentItemId)return TK.find(x=>x.kind==='CREATION'&&Number(x.contentItemId)===Number(t.contentItemId))||null;
+ return null;
+}
+function findPairedReviewTask(t){
+ if(!t)return null;
+ if(t.kind==='REVIEW')return t;
+ const byAfter=TK.find(x=>x.kind==='REVIEW'&&Number(x.after)===Number(t.id)&&x.status!=='CANCELLED');
+ if(byAfter)return byAfter;
+ if(t.contentItemId)return TK.find(x=>x.kind==='REVIEW'&&Number(x.contentItemId)===Number(t.contentItemId)&&!DONE4.includes(x.status))||null;
+ return null;
+}
+function canReviewTask(t){
+ if(!t||(S.role!=='am'&&S.role!=='admin')||DONE4.includes(t.status))return false;
+ if(t.kind==='REVIEW'){
+  if(t.status==='IN_REVIEW')return true;
+  const cr=findPairedCreationTask(t);
+  return Boolean(cr&&cr.status==='SUBMITTED');
+ }
+ if(t.kind==='CREATION'&&t.status==='SUBMITTED'){
+  return Boolean(findPairedReviewTask(t));
+ }
+ if(t.kind==='DIRECT'&&t.status==='SUBMITTED')return true;
+ return false;
+}
+function tact(t){
+ const R=S.role,mine=isTaskAssignee(t),a=[],seen=new Set();
+ const pushAct=(label,st)=>{if(!seen.has(st)){seen.add(st);a.push([label,st])}};
+ if(mine){
+  if(t.status==='TODO'&&t.kind!=='REVIEW')pushAct('Start','IN_PROGRESS');
+  if(t.status==='NEEDS_CHANGES'&&t.kind!=='REVIEW')pushAct('Resume','RESUME');
+  if((t.kind==='CREATION'||t.kind==='DIRECT')&&['TODO','IN_PROGRESS','NEEDS_CHANGES'].includes(t.status)){
+   pushAct('Submit for review','SUBMITTED');
+  }
+ }
+ if(canReviewTask(t)){
+  pushAct('Approve','COMPLETED');
+  pushAct('Request changes','NEEDS_CHANGES');
+ }
+ if(R==='am'&&!DONE4.includes(t.status))pushAct('Cancel','CANCELLED');
+ return a;
+}
+const TASK_TRANSITIONS={TODO:['IN_PROGRESS','SUBMITTED','CANCELLED'],IN_PROGRESS:['SUBMITTED','COMPLETED','CANCELLED'],SUBMITTED:['IN_REVIEW','COMPLETED','NEEDS_CHANGES','CANCELLED'],IN_REVIEW:['COMPLETED','NEEDS_CHANGES','CANCELLED'],NEEDS_CHANGES:['IN_PROGRESS','SUBMITTED','CANCELLED'],COMPLETED:[],CANCELLED:[]};
 function isValidTaskTransition(t,to){
  if(!t||!TASK_TRANSITIONS[t.status])return false;
  if(!TASK_TRANSITIONS[t.status].includes(to))return false;
@@ -1977,64 +2084,554 @@ let tset=function(id,s,notes=''){
  view(false);
  return true;
 };
-function submitTaskModal(id){
- const t=TK.find(x=>x.id===id);if(!t)return;
- modal(`<div class="dlg"><h2>Submit creation task</h2><p class="mute" style="margin:0 0 16px">Attach the deliverable link so the reviewer can inspect “${esc(t.title)}”.</p>
+function submitTaskModal(id,mode='submit'){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ if(!isTaskAssignee(t)){toast('You can only submit tasks assigned to you.');return false}
+ if(DONE4.includes(t.status)){toast('This task is already completed or cancelled.');return false}
+ const isResume=mode==='resume';
+ const isUpdate=mode==='update';
+ const curUrl=t.workLink||t.submissionUrl||'';
+ const feedback=getTaskFeedback(t);
+ const heading=isResume?'Resume task — Update deliverable':isUpdate?'Update work link & notes':'Submit for review';
+ const subtext=isResume
+  ?`Review the feedback, update your Work Link or note for “${esc(t.title)}”, then resume or submit for review.`
+  :isUpdate
+   ?`Update your Work Link or notes for “${esc(t.title)}” before submitting for review.`
+   :`Attach your deliverable link so the Account Manager can review “${esc(t.title)}”.`;
+ modal(`<div class="dlg" data-submit-task-id="${t.id}" data-task-modal-mode="${esc(mode)}">
+  <h2>${heading}</h2>
+  <p class="mute" style="margin:0 0 12px">${subtext}</p>
+  ${feedback?`<div class="note wn" style="margin:0 0 12px"><b>💬 Requested changes:</b> <span>${esc(feedback)}</span></div>`:''}
+  <div id="st-modal-err" class="note er" role="alert" style="display:none;margin-bottom:12px"></div>
   <div class="pg">
-   <div class="fl" style="grid-column:1/-1"><label>Submission URL <em style="color:var(--et);font-style:normal">*</em></label><input id="st-url" type="url" value="${esc(t.submissionUrl||'')}" placeholder="https://drive.google.com/…"></div>
-   <div class="fl" style="grid-column:1/-1"><label>Submission Notes</label><textarea id="st-notes" placeholder="Notes for the reviewer…">${esc(t.submissionNotes||'')}</textarea></div>
+   <div class="fl" style="grid-column:1/-1">
+    <label for="st-url">Work Link / Submission URL <em style="color:var(--et);font-style:normal">${isResume||isUpdate?'':'*'}</em></label>
+    <input id="st-url" type="url" data-task-id="${t.id}" value="${esc(curUrl)}" placeholder="https://drive.google.com/…">
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label for="st-notes">Submission Notes (optional)</label>
+    <textarea id="st-notes" data-task-id="${t.id}" placeholder="Notes for the Account Manager…">${esc(t.submissionNotes||'')}</textarea>
+   </div>
   </div>
-  <div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="confirmSubmitTask(${t.id})">Submit for review</button></div>
+  <div class="ft">
+   <button class="btn" type="button" onclick="closeM()">Cancel</button>
+   ${(isResume||isUpdate)?`<button id="st-save-btn" class="btn" type="button" onclick="saveTaskWorkUpdate(${t.id},${isResume})">${isResume?'Save &amp; Resume':'Save link &amp; note'}</button>`:''}
+   <button id="st-submit-btn" class="btn p" type="button" onclick="confirmSubmitTask(${t.id})">Submit for review</button>
+  </div>
  </div>`);
+ return true;
 }
-async function confirmSubmitTask(id){
- const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
- clearDlgErrs(dlg);
- const t=TK.find(x=>x.id===id);if(!t)return;
- const urlEl=$('#st-url');
- const url=(urlEl?.value||'').trim();
- const notes=($('#st-notes')?.value||'').trim();
- if(!url||!safeUrl(url))return setDlgErr(dlg,urlEl,'Enter a valid http:// or https:// submission URL.');
- dlg._submitted=true;
- const prevStatus=t.status;
- t.submissionUrl=url;
- t.submissionNotes=notes;
- if(t._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+function resumeTaskModal(id){
+ return submitTaskModal(id,'resume');
+}
+function updateTaskLinkModal(id){
+ return submitTaskModal(id,'update');
+}
+async function saveTaskWorkUpdate(id,moveToInProgress=false,directUrl,directNotes){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ const dlg=$('.ov .dlg');
+ if(dlg){
+  if(dlg._busy||dlg._submitted)return false;
+  clearDlgErrs(dlg);
+ }
+ if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err','');
+ if(!isTaskAssignee(t)){
+  const msg='You can only update tasks assigned to you.';
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ if(DONE4.includes(t.status)){
+  const msg='This task is already completed or cancelled.';
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const urlEl=dlg?$('#st-url'):null;
+ const notesEl=dlg?$('#st-notes'):null;
+ const url=(directUrl!==undefined?String(directUrl||''):String(urlEl?.value||'')).trim();
+ const notes=(directNotes!==undefined?String(directNotes||''):String(notesEl?.value||'')).trim();
+ if(url&&!isValidWorkUrl(url)){
+  const msg='Enter a valid http:// or https:// submission URL.';
+  if(dlg&&urlEl)setDlgErr(dlg,urlEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const saveBtn=dlg?$('#st-save-btn'):null;
+ if(dlg)dlg._busy=true;
+ if(saveBtn){saveBtn.disabled=true;saveBtn.textContent='Saving…'}
+ const targetId=Number(t._id||t.id);
+ const shouldMoveToInProgress=Boolean(moveToInProgress)||t.status==='NEEDS_CHANGES'||t.status==='TODO';
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
-   await apiCall('/tasks/'+t._id+'/submit',{method:'POST',body:{submissionUrl:url,submissionNotes:notes||null}});
+   apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/attach`,{
+    method:'PATCH',
+    body:{submissionUrl:url||null,submissionNotes:notes||null},
+   });
+   if(shouldMoveToInProgress&&t.status!=='IN_PROGRESS'){
+    apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/status`,{
+     method:'PATCH',
+     body:{status:'IN_PROGRESS'},
+    });
+   }
   }catch(err){
-   dlg._submitted=false;
-   toast(err?.message||'Could not submit task');
-   return;
+   if(dlg)dlg._busy=false;
+   if(saveBtn){saveBtn.disabled=false;saveBtn.textContent=moveToInProgress?'Save & Resume':'Save link & note'}
+   const msg=err?.message||'Could not update task deliverable.';
+   if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+   toast(msg);
+   return false;
   }
  }
- const rv=TK.find(x=>x.after===id);
- if(rv){const rvPrev=rv.status;rv.status='IN_REVIEW';rv.receivedAt=now();rv.eff=shiftDays(TODAY,1);recordTaskAudit(rv,rvPrev,'IN_REVIEW','Effective deadline recalculated on receipt')}
- t.status='SUBMITTED';
- recordTaskAudit(t,prevStatus,'SUBMITTED',notes||'');
- const linkedIt=typeof findItemForTask==='function'?findItemForTask(t):null;
- if(linkedIt){
-  const [it,plObj]=linkedIt;
-  if(it.stage==='CHANGES_REQUESTED'){snapV(it);it.v=(it.v||1)+1}
-  it.stage='IN_REVIEW';
-  it.link=url;it.materialUrl=url;
-  logH(it,'Submitted v'+(it.v||1)+' for internal review',notes||'');
-  note('“'+it.title+'” submitted for internal review',plObj.brand,true,['am','admin']);
+ const targetTask=findTaskById(targetId)||t;
+ const prevStatus=targetTask.status;
+ const savedUrl=apiRes?.submissionUrl!==undefined?String(apiRes.submissionUrl||''):url;
+ const savedNotes=apiRes?.submissionNotes!==undefined?String(apiRes.submissionNotes||''):notes;
+ targetTask.workLink=savedUrl;
+ targetTask.submissionUrl=savedUrl;
+ targetTask.submissionNotes=savedNotes;
+ if(shouldMoveToInProgress&&targetTask.status!=='IN_PROGRESS'){
+  targetTask.status='IN_PROGRESS';
+  recordTaskAudit(targetTask,prevStatus,'IN_PROGRESS',savedNotes||(savedUrl?'Updated Work Link: '+savedUrl:'Resumed task'));
  }
- closeM();
+ syncSingleTaskCache(targetTask);
+ if(dlg)closeM();
+ toast(shouldMoveToInProgress&&prevStatus==='NEEDS_CHANGES'?'Task resumed · link & note updated':'Work link & notes updated');
+ view(false);
+ return true;
+}
+async function confirmSubmitTask(id,directUrl,directNotes){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ const dlg=$('.ov .dlg');
+ if(dlg){
+  if(dlg._busy||dlg._submitted)return false;
+  clearDlgErrs(dlg);
+ }
+ if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err','');
+ if(!isTaskAssignee(t)){
+  const msg='You can only submit tasks assigned to you.';
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ if(DONE4.includes(t.status)){
+  const msg='This task is already completed or cancelled.';
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const urlEl=dlg?$('#st-url'):null;
+ const notesEl=dlg?$('#st-notes'):null;
+ const rawUrl=directUrl!==undefined?String(directUrl||''):String(urlEl?.value||'');
+ const url=rawUrl.trim();
+ const notes=directNotes!==undefined?String(directNotes||''):String(notesEl?.value||'').trim();
+ if(!url){
+  const msg='Work Link is required.';
+  if(dlg&&urlEl)setDlgErr(dlg,urlEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ if(!isValidWorkUrl(url)){
+  const msg='Enter a valid http:// or https:// submission URL.';
+  if(dlg&&urlEl)setDlgErr(dlg,urlEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const btn=dlg?$('#st-submit-btn'):null;
+ if(dlg){dlg._busy=true;dlg._submitted=true}
+ if(btn){btn.disabled=true;btn.textContent='Submitting…'}
+ const targetId=Number(t._id||t.id);
+ const canUseSubmitEndpoint=()=>{
+  const br=String(S.backendRole||'').trim().toUpperCase();
+  const jt=String(S.jobTitle||ME[S.role]?.[1]||'').trim().toLowerCase();
+  if(!br)return S.role==='emp'||S.role==='cc';
+  if(br==='CREATIVE'||br==='CONTENT_CREATOR'||br==='CREATOR')return true;
+  return br==='EMPLOYEE'&&jt==='content creator';
+ };
+ const submitViaAttachAndStatus=async()=>{
+  await apiCall(`/tasks/${encodeURIComponent(targetId)}/attach`,{
+   method:'PATCH',
+   body:{submissionUrl:url,submissionNotes:notes||null},
+  });
+  return apiCall(`/tasks/${encodeURIComponent(targetId)}/status`,{
+   method:'PATCH',
+   body:{status:'SUBMITTED'},
+  });
+ };
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{
+   if(t.kind==='CREATION'&&canUseSubmitEndpoint()){
+    try{
+     apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/submit`,{
+      method:'POST',
+      body:{submissionUrl:url,submissionNotes:notes||null},
+     });
+    }catch(submitErr){
+     if(Number(submitErr?.status)===403&&/only creative users or content creators/i.test(String(submitErr?.message||''))){
+      apiRes=await submitViaAttachAndStatus();
+     }else{
+      throw submitErr;
+     }
+    }
+   }else{
+    apiRes=await submitViaAttachAndStatus();
+   }
+  }catch(err){
+   if(dlg){dlg._busy=false;dlg._submitted=false}
+   if(btn){btn.disabled=false;btn.textContent='Submit for review'}
+   const msg=err?.message||'Could not submit task for review.';
+   if(typeof showModalBannerError==='function')showModalBannerError('st-modal-err',msg);
+   toast(msg);
+   return false;
+  }
+ }
+ const targetTask=findTaskById(targetId)||t;
+ const prevStatus=targetTask.status;
+ const savedUrl=String(apiRes?.submissionUrl||apiRes?.workLink||url).trim();
+ const savedNotes=apiRes?.submissionNotes!==undefined?String(apiRes.submissionNotes||''):notes;
+ targetTask.workLink=savedUrl;
+ targetTask.submissionUrl=savedUrl;
+ targetTask.submissionNotes=savedNotes;
+ targetTask.status='SUBMITTED';
+ targetTask.reviewFeedback='';
+ recordTaskAudit(targetTask,prevStatus,'SUBMITTED',savedNotes||('Work Link: '+savedUrl));
+ syncSingleTaskCache(targetTask);
+ if(targetTask.kind==='CREATION'){
+  const rv=findPairedReviewTask(targetTask);
+  if(rv){
+   const rvPrev=rv.status;
+   rv.status='IN_REVIEW';
+   rv.receivedAt=now();
+   rv.eff=shiftDays(TODAY,1);
+   if(!rv.workLink)rv.workLink=savedUrl;
+   if(!rv.submissionUrl)rv.submissionUrl=savedUrl;
+   recordTaskAudit(rv,rvPrev,'IN_REVIEW','Triggered by task submission for review');
+   syncSingleTaskCache(rv);
+  }
+  const linkedIt=typeof findItemForTask==='function'?findItemForTask(targetTask):null;
+  if(linkedIt){
+   const [it,plObj]=linkedIt;
+   if(it.stage==='CHANGES_REQUESTED'){snapV(it);it.v=(it.v||1)+1}
+   it.stage='IN_REVIEW';
+   it.link=savedUrl;it.materialUrl=savedUrl;
+   logH(it,'Submitted v'+(it.v||1)+' for internal review',savedNotes||'');
+   note('“'+it.title+'” submitted for internal review',plObj.brand,true,['am','admin']);
+  }
+ }
+ if(dlg)closeM();
  toast('Task submitted for review');
  view(false);
+ return true;
+}
+async function submitTaskReviewDecision(id,decision,notes=''){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ if(S.role!=='am'&&S.role!=='admin'){
+  toast('Only admins and account managers can review tasks.');
+  return false;
+ }
+ if(!canReviewTask(t)){
+  toast('This task is not ready for review.');
+  return false;
+ }
+ const cleanDecision=decision==='COMPLETED'?'COMPLETED':'NEEDS_CHANGES';
+ const cleanNotes=String(notes||'').trim();
+ if(cleanDecision==='NEEDS_CHANGES'&&!cleanNotes){
+  toast('Please describe the requested changes.');
+  return false;
+ }
+ const targetId=Number(t._id||t.id);
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{
+   if(t.kind==='REVIEW'||t.kind==='CREATION'){
+    apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/review`,{
+     method:'PATCH',
+     body:{decision:cleanDecision,notes:cleanNotes||null},
+    });
+   }else{
+    apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/status`,{
+     method:'PATCH',
+     body:{status:cleanDecision},
+    });
+   }
+  }catch(err){
+   const msg=err?.message||'Could not submit review decision.';
+   if(typeof showModalBannerError==='function')showModalBannerError('rc-modal-err',msg);
+   toast(msg);
+   return false;
+  }
+ }
+ const doneStamp=now();
+ const isApproved=cleanDecision==='COMPLETED';
+ if(t.kind==='REVIEW'||t.kind==='CREATION'){
+  const creationTask=(apiRes?.creationTask?.id&&findTaskById(apiRes.creationTask.id))||findPairedCreationTask(t);
+  const reviewTask=(apiRes?.reviewTask?.id&&findTaskById(apiRes.reviewTask.id))||findPairedReviewTask(t);
+  if(creationTask){
+   const cPrev=creationTask.status;
+   creationTask.status=cleanDecision;
+   creationTask.completedAt=isApproved?(apiRes?.creationTask?.completedAt?String(apiRes.creationTask.completedAt).slice(0,16).replace('T',' '):doneStamp):null;
+   if(!isApproved&&cleanNotes)creationTask.reviewFeedback=cleanNotes;
+   recordTaskAudit(creationTask,cPrev,cleanDecision,cleanNotes||(isApproved?'Approved by Account Manager':'Changes requested by Account Manager'));
+   syncSingleTaskCache(creationTask);
+  }
+  if(reviewTask){
+   const rPrev=reviewTask.status;
+   reviewTask.status=cleanDecision;
+   reviewTask.completedAt=isApproved?(apiRes?.reviewTask?.completedAt?String(apiRes.reviewTask.completedAt).slice(0,16).replace('T',' '):doneStamp):null;
+   if(!isApproved&&cleanNotes)reviewTask.desc=cleanNotes;
+   recordTaskAudit(reviewTask,rPrev,cleanDecision,cleanNotes||(isApproved?'Approved by Account Manager':'Changes requested by Account Manager'));
+   syncSingleTaskCache(reviewTask);
+  }
+  const linkedIt=typeof findItemForTask==='function'?findItemForTask(creationTask||reviewTask||t):null;
+  if(linkedIt){
+   const [it,plObj]=linkedIt;
+   const from=it.stage;
+   if(isApproved){
+    it.stage='CLIENT_REVIEW';
+    it.clientReviewStatus='PENDING_CLIENT_REVIEW';
+    logH(it,STG[from]+' → '+STG.CLIENT_REVIEW,cleanNotes||'Approved in internal review');
+    note('“'+it.title+'” approved for client review',plObj.brand,false,['client','cc','emp','admin']);
+   }else{
+    it.stage='CHANGES_REQUESTED';
+    it.clientReviewStatus='CHANGES_REQUESTED';
+    if(cleanNotes){
+     it.comments.push({at:now(),by:ME[S.role][0],role:ROLES[S.role],v:it.v||1,t:cleanNotes});
+    }
+    logH(it,STG[from]+' → '+STG.CHANGES_REQUESTED,cleanNotes||'');
+    note('“'+it.title+'” returned with requested changes',plObj.brand,true,['cc','emp','am','admin'],{k:'tasks'});
+   }
+  }
+  if(typeof PLAT_UI!=='undefined'&&PLAT_UI.itemsByPlanId&&(creationTask?.contentItemId||t.contentItemId)){
+   const cid=Number(creationTask?.contentItemId||t.contentItemId);
+   Object.values(PLAT_UI.itemsByPlanId).forEach(arr=>{
+    const hit=(arr||[]).find(x=>Number(x.id)===cid);
+    if(hit)hit.clientReviewStatus=isApproved?'PENDING_CLIENT_REVIEW':'CHANGES_REQUESTED';
+   });
+  }
+ }else{
+  const prevStatus=t.status;
+  t.status=cleanDecision;
+  t.completedAt=isApproved?(apiRes?.completedAt?String(apiRes.completedAt).slice(0,16).replace('T',' '):doneStamp):null;
+  if(!isApproved&&cleanNotes)t.reviewFeedback=cleanNotes;
+  recordTaskAudit(t,prevStatus,cleanDecision,cleanNotes||(isApproved?'Approved by Account Manager':'Changes requested by Account Manager'));
+  syncSingleTaskCache(t);
+ }
+ closeM();
+ toast(isApproved?'Approved · Task completed':'Changes requested · Returned to assignee');
+ view(false);
+ return true;
+}
+function approveTaskReview(id){
+ return submitTaskReviewDecision(id,'COMPLETED','');
 }
 function reviewChangesModal(id){
- const t=TK.find(x=>x.id===id);if(!t)return;
- ask('Request changes on “'+t.title+'”',[['notes','Comments & requested changes *','textarea']],v=>{
-  const notes=(v.notes||'').trim();
-  if(!notes)return toast('Please describe the requested changes.');
-  tset(id,'NEEDS_CHANGES',notes);
- });
+ const t=findTaskById(id);if(!t)return false;
+ modal(`<div class="dlg" data-review-changes-id="${t.id}">
+  <h2>Request changes on “${esc(t.title)}”</h2>
+  <p class="mute" style="margin:0 0 12px">Describe what needs to be updated so the assignee can revise and resubmit.</p>
+  <div id="rc-modal-err" class="note er" role="alert" style="display:none;margin-bottom:12px"></div>
+  <div class="pg">
+   <div class="fl" style="grid-column:1/-1">
+    <label for="rc-notes">Comments &amp; requested changes <em style="color:var(--et);font-style:normal">*</em></label>
+    <textarea id="rc-notes" placeholder="Explain the requested changes…"></textarea>
+   </div>
+  </div>
+  <div class="ft">
+   <button class="btn" type="button" onclick="closeM()">Cancel</button>
+   <button id="rc-submit-btn" class="btn dg" type="button" onclick="confirmReviewChanges(${t.id})">Request changes</button>
+  </div>
+ </div>`);
+ return true;
 }
-const tbtn=t=>tact(t).map(a=>`<button class="btn sm ${a[1]==='CANCELLED'||a[1]==='NEEDS_CHANGES'?'dg':''}" onclick="${a[1]==='SUBMITTED'&&t.kind==='CREATION'?`submitTaskModal(${t.id})`:a[1]==='NEEDS_CHANGES'&&t.kind==='REVIEW'?`reviewChangesModal(${t.id})`:`tset(${t.id},'${a[1]}')`}">${a[0]}</button>`).join('');
-const abtn=t=>`<button class="btn sm" onclick="attachTaskModal(${t.id})" title="Attach a link to a file stored outside the system">📎 Attach link</button>`;
+async function confirmReviewChanges(id,directNotes){
+ const dlg=$('.ov .dlg');
+ if(dlg){
+  if(dlg._busy)return false;
+  clearDlgErrs(dlg);
+ }
+ if(typeof showModalBannerError==='function')showModalBannerError('rc-modal-err','');
+ const notesEl=dlg?$('#rc-notes'):null;
+ const notes=directNotes!==undefined?String(directNotes||''):String(notesEl?.value||'').trim();
+ if(!notes){
+  const msg='Please describe the requested changes.';
+  if(dlg&&notesEl)setDlgErr(dlg,notesEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('rc-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const btn=dlg?$('#rc-submit-btn'):null;
+ if(dlg)dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Sending…'}
+ const ok=await submitTaskReviewDecision(id,'NEEDS_CHANGES',notes);
+ if(!ok){
+  if(dlg)dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent='Request changes'}
+ }
+ return ok;
+}
+const tbtn=t=>tact(t).map(a=>`<button class="btn sm ${a[1]==='CANCELLED'||a[1]==='NEEDS_CHANGES'?'dg':a[1]==='SUBMITTED'||a[1]==='COMPLETED'?'p':''}" onclick="${a[1]==='SUBMITTED'?(t.kind==='CREATION'||t.kind==='DIRECT'?`submitTaskModal(${t.id})`:`tset(${t.id},'SUBMITTED')`):a[1]==='RESUME'?`resumeTaskModal(${t.id})`:a[1]==='COMPLETED'&&canReviewTask(t)?`approveTaskReview(${t.id})`:a[1]==='NEEDS_CHANGES'&&canReviewTask(t)?`reviewChangesModal(${t.id})`:`tset(${t.id},'${a[1]}')`}">${a[0]}</button>`).join('');
+function getTaskFeedback(t){
+ if(!t)return '';
+ const direct=String(t.reviewFeedback||'').trim();
+ if(direct)return direct;
+ if(t.kind==='CREATION'&&t.status==='NEEDS_CHANGES'){
+  const rv=findPairedReviewTask(t);
+  const rvDesc=String(rv?.desc||rv?.description||'').trim();
+  if(rvDesc)return rvDesc;
+ }
+ return t.status==='NEEDS_CHANGES'?String(t.desc||'').trim():'';
+}
+function getTaskWorkLink(t){
+ if(!t)return '';
+ const direct=t.workLink||t.submissionUrl||'';
+ if(direct)return direct;
+ if(t.kind==='REVIEW'){
+  const cr=findPairedCreationTask(t);
+  return cr?(cr.workLink||cr.submissionUrl||''):'';
+ }
+ return '';
+}
+function completeTaskBtn(t){
+ if(!t)return '';
+ const wl=getTaskWorkLink(t);
+ const su=wl&&safeUrl(wl);
+ if(t.status==='COMPLETED'){
+  return `<span class="pill ok" data-task-completed="${t.id}">Completed</span>`+(su?`<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener noreferrer">View Work</a>`:'');
+ }
+ if(t.kind==='REVIEW'&&su){
+  return `<a class="btn sm" href="${esc(su)}" target="_blank" rel="noopener noreferrer">View Work</a>`;
+ }
+ if(t.kind!=='CREATION'&&t.kind!=='REVIEW'&&isTaskAssignee(t)&&!DONE4.includes(t.status)){
+  return `<button class="btn sm p" data-complete-btn="${t.id}" onclick="openCompleteTaskModal(${t.id})">Complete Task</button>`;
+ }
+ return '';
+}
+const abtn=t=>(isTaskAssignee(t)&&t.kind!=='REVIEW'&&!DONE4.includes(t.status))?`<button class="btn sm" onclick="attachTaskModal(${t.id})" title="Attach a link to a file stored outside the system">📎 Attach link</button>`:'';
+function openCompleteTaskModal(id){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ if(!isTaskAssignee(t)){toast('You can only complete tasks assigned to you.');return false}
+ if(DONE4.includes(t.status)){toast('This task is already completed or cancelled.');return false}
+ const curUrl=t.workLink||t.submissionUrl||'';
+ modal(`<div class="dlg" data-complete-task-id="${t.id}">
+  <h2>Complete Task</h2>
+  <p class="mute" style="margin:0 0 12px">Add your Work Link and submit to complete “${esc(t.title)}”.</p>
+  <div id="ct-modal-err" class="note er" role="alert" style="display:none;margin-bottom:12px"></div>
+  <div class="pg">
+   <div class="fl" style="grid-column:1/-1">
+    <label for="ct-work-link">Work Link <em style="color:var(--et);font-style:normal">*</em></label>
+    <input id="ct-work-link" type="url" data-task-id="${t.id}" value="${esc(curUrl)}" placeholder="https://drive.google.com/…">
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label for="ct-work-notes">Notes (optional)</label>
+    <textarea id="ct-work-notes" data-task-id="${t.id}" placeholder="Any notes about the completed work…">${esc(t.submissionNotes||'')}</textarea>
+   </div>
+  </div>
+  <div class="ft">
+   <button class="btn" type="button" onclick="closeM()">Cancel</button>
+   <button id="ct-submit-btn" class="btn p" type="button" onclick="confirmCompleteTask(${t.id})">Submit Work</button>
+  </div>
+ </div>`);
+ return true;
+}
+const completeTaskModal=openCompleteTaskModal;
+async function confirmCompleteTask(id,directWorkLink,directNotes){
+ const t=findTaskById(id);
+ if(!t){toast('Task not found.');return false}
+ const dlg=$('.ov .dlg');
+ if(dlg){
+  if(dlg._busy)return false;
+  clearDlgErrs(dlg);
+ }
+ if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err','');
+ if(!isTaskAssignee(t)){
+  const msg='You can only complete tasks assigned to you.';
+  if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ if(DONE4.includes(t.status)){
+  const msg='This task is already completed or cancelled.';
+  if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const urlEl=dlg?$('#ct-work-link'):null;
+ const notesEl=dlg?$('#ct-work-notes'):null;
+ const rawUrl=directWorkLink!==undefined?String(directWorkLink||''):String(urlEl?.value||'');
+ const url=rawUrl.trim();
+ const notes=directNotes!==undefined?String(directNotes||''):String(notesEl?.value||'').trim();
+ if(!url){
+  const msg='Work Link is required.';
+  if(dlg&&urlEl)setDlgErr(dlg,urlEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ if(!isValidWorkUrl(url)){
+  const msg='Please enter a valid URL starting with http:// or https://.';
+  if(dlg&&urlEl)setDlgErr(dlg,urlEl,msg);
+  if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err',msg);
+  toast(msg);
+  return false;
+ }
+ const btn=dlg?$('#ct-submit-btn'):null;
+ if(dlg)dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Submitting…'}
+ const targetId=Number(t._id||t.id);
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{
+   apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/complete`,{
+    method:'POST',
+    body:{
+     workLink:url,
+     submissionUrl:url,
+     submissionNotes:notes||null,
+    },
+   });
+  }catch(err){
+   if(dlg)dlg._busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Submit Work'}
+   const status=Number(err?.status||0);
+   const msg=status===403
+    ?(err?.message||'You do not have permission to complete this task.')
+    :status===404
+     ?(err?.message||'Task not found.')
+     :status===400
+      ?(err?.message||'Invalid work link or task state.')
+      :(err?.message||'Could not complete task. Please try again.');
+   if(typeof showModalBannerError==='function')showModalBannerError('ct-modal-err',msg);
+   toast(msg);
+   return false;
+  }
+ }
+ const targetTask=findTaskById(targetId);
+ if(!targetTask)return false;
+ const prevStatus=targetTask.status;
+ const savedUrl=String(apiRes?.workLink||apiRes?.submissionUrl||url).trim();
+ const savedNotes=apiRes?.submissionNotes!==undefined?String(apiRes.submissionNotes||''):notes;
+ targetTask.status='COMPLETED';
+ targetTask.workLink=savedUrl;
+ targetTask.submissionUrl=savedUrl;
+ targetTask.submissionNotes=savedNotes;
+ targetTask.completedAt=apiRes?.completedAt?String(apiRes.completedAt).slice(0,16).replace('T',' '):now();
+ recordTaskAudit(targetTask,prevStatus,'COMPLETED',savedNotes||('Work Link: '+savedUrl));
+ syncSingleTaskCache(targetTask);
+ if(dlg)closeM();
+ toast('Task completed');
+ view(false);
+ return true;
+}
 function attachTaskModal(id){
  const t=TK.find(x=>x.id===id);if(!t)return;
  modal(`<div class="dlg"><h2>Attach work files link</h2><p class="mute" style="margin:0 0 16px">Paste a link to a file hosted outside the system (Google Drive, Figma, Dropbox…) for “${esc(t.title)}”. Nothing gets uploaded — only the link is saved.</p>
@@ -2098,8 +2695,9 @@ function taskReqAction(t){
  if(t.status==='CANCELLED')return 'Cancelled — no further action required';
  return '—';
 }
-let tdet=function(id){const t=TK.find(x=>x.id===id),w=t.after&&TK.find(x=>x.id===t.after);
- modal(`<div class="dlg"><h2>${esc(t.title)}</h2><div style="margin:8px 0">${pill(t.status)} ${pill(t.priority)} <span class="tag">${esc(TY[t.kind]||t.kind)}</span></div><dl class="kv"><dt>Context</dt><dd>${ctxPathHtml(t,true)}</dd><dt>Required action</dt><dd><b>${esc(taskReqAction(t))}</b></dd><dt>Description</dt><dd>${esc(t.desc)||'—'}</dd><dt>Assigned to</dt><dd>${esc(t.assignee)}</dd><dt>Created by</dt><dd>${esc(t.by)}</dd><dt>Planned deadline</dt><dd>${esc(t.planned)}</dd><dt>Effective deadline</dt><dd>${dl(t)}</dd><dt>Waiting on</dt><dd>${w?esc(w.title)+' · '+esc(lab(w.status)):'Nothing'}</dd>${t.submissionUrl&&safeUrl(t.submissionUrl)?`<dt>Work files link</dt><dd><a class="lk" href="${esc(safeUrl(t.submissionUrl))}" target="_blank" rel="noopener noreferrer">📎 ${esc(t.submissionUrl)}</a>${t.submissionNotes?`<div class="mute" style="font-size:12px;margin-top:4px">${esc(t.submissionNotes)}</div>`:''}</dd>`:''}</dl><div class="ft"><button class="btn" onclick="closeM()">Close</button>${abtn(t)}${tbtn(t)}</div></div>`)};
+let tdet=function(id){const t=findTaskById(id),w=t?.after&&findTaskById(t.after);if(!t)return;
+ const wl=getTaskWorkLink(t);
+ modal(`<div class="dlg"><h2>${esc(t.title)}</h2><div style="margin:8px 0">${pill(t.status)} ${pill(t.priority)} <span class="tag">${esc(TY[t.kind]||t.kind)}</span></div><dl class="kv"><dt>Context</dt><dd>${ctxPathHtml(t,true)}</dd><dt>Required action</dt><dd><b>${esc(taskReqAction(t))}</b></dd><dt>Description</dt><dd>${esc(t.desc)||'—'}</dd><dt>Assigned to</dt><dd>${esc(t.assignee)}</dd><dt>Created by</dt><dd>${esc(t.by)}</dd><dt>Planned deadline</dt><dd>${esc(t.planned)}</dd><dt>Effective deadline</dt><dd>${dl(t)}</dd><dt>Waiting on</dt><dd>${w?esc(w.title)+' · '+esc(lab(w.status)):'Nothing'}</dd>${wl&&safeUrl(wl)?`<dt>Work Link</dt><dd><a class="lk" href="${esc(safeUrl(wl))}" target="_blank" rel="noopener noreferrer">${esc(wl)}</a>${t.submissionNotes?`<div class="mute" style="font-size:12px;margin-top:4px">${esc(t.submissionNotes)}</div>`:''}</dd>`:''}</dl><div class="ft"><button class="btn" onclick="closeM()">Close</button>${abtn(t)}${tbtn(t)}${completeTaskBtn(t)}</div></div>`)};
 function editTask(id){
  const t=TK.find(x=>x.id===id);if(!t)return;
  const staff=[...new Set([...EMP,MEN.am,...D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName)])];
@@ -2158,8 +2756,9 @@ tasksPage=function(){const R=S.role,me=MEN[R],mgr=R==='admin'||R==='am',team=mgr
  sg2=(k,_v,l)=>`<div class="seg" role="group" style="margin:0">${l.map(x=>`<button class="${S[k]===x[0]?'on':''}" aria-pressed="${S[k]===x[0]}" onclick="S.${k}='${x[0]}';view(false)">${x[1]}</button>`).join('')}</div>`;
  const hlStyle=t=>{const od=isOd(t),nc=t.status==='NEEDS_CHANGES';if(!od&&!nc)return '';return 'background:#FFF5F3;border-left:4px solid var(--et)'};
  const hlAttr=t=>{const od=isOd(t),nc=t.status==='NEEDS_CHANGES';return od?' data-highlight="overdue"':nc?' data-highlight="needs-changes"':''};
- const row=t=>`<tr style="${hlStyle(t)}"${hlAttr(t)}><td><b>${esc(t.title)}</b>${isOd(t)?' <span class="pill er" style="font-size:10px">Overdue</span>':''}${t.status==='NEEDS_CHANGES'&&(t.reviewFeedback||t.desc)?`<div style="font-size:12px;color:var(--et);margin-top:4px">💬 ${esc(t.reviewFeedback||t.desc)}</div>`:''}${t.submissionUrl&&safeUrl(t.submissionUrl)?`<div style="font-size:12px;margin-top:4px">📎 <a class="lk" href="${esc(safeUrl(t.submissionUrl))}" target="_blank" rel="noopener noreferrer">${esc(t.submissionUrl)}</a></div>`:''}</td><td><span class="tag">${esc(TY[t.kind]||t.kind)}</span></td><td>${ctxPathHtml(t)}</td>${team?`<td>${esc(t.assignee)}</td>`:''}<td>${dl(t)}</td><td>${pill(t.priority)}</td><td>${pill(t.status)}</td><td><div class="ra">${abtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${tbtn(t)}</div></td></tr>`,
- card=t=>`<div class="card tc" style="${hlStyle(t)}"${hlAttr(t)}><div style="display:flex;justify-content:space-between;gap:8px"><span class="tag lc">${esc(TY[t.kind]||t.kind)}</span><div style="display:flex;gap:4px;flex-wrap:wrap">${isOd(t)?'<span class="pill er">Overdue</span>':''}${pill(t.status)}</div></div><b style="font-size:16px">${esc(t.title)}</b><div>${ctxPathHtml(t)}</div>${t.submissionUrl&&safeUrl(t.submissionUrl)?`<div style="font-size:12px">📎 <a class="lk" href="${esc(safeUrl(t.submissionUrl))}" target="_blank" rel="noopener noreferrer">${esc(t.submissionUrl)}</a></div>`:''}<div style="display:flex;justify-content:space-between;align-items:end;gap:8px"><div>${dl(t)}<div class="mute" style="font-size:12px">${esc(t.assignee)}</div></div>${pill(t.priority)}</div><div class="dash" style="margin:2px 0"></div><div class="ra" style="justify-content:flex-start;flex-wrap:wrap">${abtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${tbtn(t)}</div></div>`;
+ const workLinkHtml=t=>{const wl=getTaskWorkLink(t);const su=wl&&safeUrl(wl);return su?`<div style="font-size:12px;margin-top:4px" data-work-link-for="${t.id}"><b>Work Link:</b> <a class="lk" href="${esc(su)}" target="_blank" rel="noopener noreferrer">${esc(wl)}</a></div>`:''};
+ const row=t=>`<tr data-task-row="${t.id}" style="${hlStyle(t)}"${hlAttr(t)}><td><b>${esc(t.title)}</b>${isOd(t)?' <span class="pill er" style="font-size:10px">Overdue</span>':''}${t.status==='NEEDS_CHANGES'&&getTaskFeedback(t)?`<div style="font-size:12px;color:var(--et);margin-top:4px">💬 ${esc(getTaskFeedback(t))}</div>`:''}${workLinkHtml(t)}</td><td><span class="tag">${esc(TY[t.kind]||t.kind)}</span></td><td>${ctxPathHtml(t)}</td>${team?`<td>${esc(t.assignee)}</td>`:''}<td>${dl(t)}</td><td>${pill(t.priority)}</td><td>${pill(t.status)}</td><td><div class="ra">${abtn(t)}${tbtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${completeTaskBtn(t)}</div></td></tr>`,
+ card=t=>`<div class="card tc" data-task-card="${t.id}" style="${hlStyle(t)}"${hlAttr(t)}><div style="display:flex;justify-content:space-between;gap:8px"><span class="tag lc">${esc(TY[t.kind]||t.kind)}</span><div style="display:flex;gap:4px;flex-wrap:wrap">${isOd(t)?'<span class="pill er">Overdue</span>':''}${pill(t.status)}</div></div><b style="font-size:16px">${esc(t.title)}</b><div>${ctxPathHtml(t)}</div>${workLinkHtml(t)}<div style="display:flex;justify-content:space-between;align-items:end;gap:8px"><div>${dl(t)}<div class="mute" style="font-size:12px">${esc(t.assignee)}</div></div>${pill(t.priority)}</div><div class="dash" style="margin:2px 0"></div><div class="ra" style="justify-content:flex-start;flex-wrap:wrap">${abtn(t)}${tbtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${completeTaskBtn(t)}</div></div>`;
  const errCard=S.taskErr?`<div class="note wn" role="alert" style="margin-bottom:16px;align-items:center;justify-content:space-between"><span><b>!</b> ${esc(S.taskErr)}</span><button class="btn sm p" onclick="S.taskErr='';view(false)">Retry</button></div>`:'';
  return `<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>${team?'Tasks':'My Work'}</h1><p>${team?'Who does what: assign, follow and re-assign your team’s work.':'What is required from me: only the tasks assigned to you.'}</p></div>${mgr&&team?`<button class="btn p" onclick="newTask()">+ Direct task</button>`:''}</div>
 ${errCard}<div class="tb2">${mgr?sg2('tw',0,[['mine','My Work'],['team','Tasks']]):''}${sg2('tv',0,[['rows','☰ Rows'],['cards','▦ Cards']])}<select aria-label="Status" onchange="S.ts=this.value;view(false)"><option value="all">All statuses</option>${['TODO','IN_PROGRESS','SUBMITTED','IN_REVIEW','NEEDS_CHANGES','COMPLETED','CANCELLED'].map(x=>`<option value="${x}" ${S.ts===x?'selected':''}>${lab(x)}</option>`).join('')}</select><select aria-label="Priority" onchange="S.tp=this.value;view(false)"><option value="all">All priorities</option>${['LOW','MEDIUM','HIGH','URGENT'].map(x=>`<option value="${x}" ${tp===x?'selected':''}>${lab(x)}</option>`).join('')}</select><select aria-label="Task type" onchange="S.tk=this.value;view(false)"><option value="all">All types</option>${Object.entries(TY).map(([k,v])=>`<option value="${k}" ${tkf===k?'selected':''}>${esc(v)}</option>`).join('')}</select><select aria-label="Deadline" onchange="S.td=this.value;view(false)"><option value="all" ${tdf==='all'?'selected':''}>All deadlines</option><option value="overdue" ${tdf==='overdue'?'selected':''}>Overdue</option><option value="due_soon" ${tdf==='due_soon'?'selected':''}>Due soon (≤3d)</option><option value="upcoming" ${tdf==='upcoming'?'selected':''}>Upcoming</option></select></div>
@@ -3302,7 +3901,7 @@ async function subDone(send){const d=S.det,A=S.sd;if(!d||!A||A._submitted)return
  S.sd=null;S.det={t:'item',id:d.id};
  if(send&&can2(i,'IN_REVIEW'))mv(d.id,'IN_REVIEW');
  else{toast('Saved');view(false)}}
-{const _ts=tset;tset=function(id,s){if(s==='SUBMITTED'&&!window._pass&&S.role==='emp'){const t=TK.find(x=>x.id===id);if(t&&t.kind==='CREATION')return submitTaskModal(id);return openSub('task',id)}window._pass=0;return _ts(id,s)}}
+{const _ts=tset;tset=function(id,s,notes=''){if(s==='SUBMITTED'&&!window._pass&&S.role==='emp'){const t=TK.find(x=>x.id===id);if(t&&t.kind==='CREATION')return submitTaskModal(id);return openSub('task',id)}window._pass=0;return _ts(id,s,notes)}}
 {const _td=taskDet;taskDet=function(id){const b=_td(id);if(!b)return b;const t=TK.find(x=>x.id===id),p=t.after&&TK.find(x=>x.id===t.after),s=t.atts&&t.atts.length?t:p&&p.atts&&p.atts.length?p:null;
  return b+(s?`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:6px">Submitted work</h2>${s.sub?`<p style="margin:0 0 6px">${esc(s.sub)}</p>`:''}${attList(s.atts)}</div>`:'')}}
 {const _i3=itemDet;itemDet=function(id){const b=_i3(id);if(!b)return b;const i=fItem(id)[0],ed=['cc','am','admin'].includes(S.role)&&i.stage!=='PUBLISHED';
@@ -3354,6 +3953,12 @@ function onKeyDown(e){
 const API_BASE=(window.__ORVIA_API_BASE__||'/api/v1').replace(/\/+$/,'');
 const API_CACHE={roles:{},jobTitles:{},usersByName:{},usersById:{},teamsByName:{},brandsByName:{},platformsByAccount:{},plansByTitle:{},campaignsByName:{},strategiesByBrand:{},progress:null,teamPerformance:null};
 const ROLE_API_TO_UI={ADMIN:'admin',ACCOUNT_MANAGER:'am',CONTENT_CREATOR:'cc',CREATIVE:'emp',EMPLOYEE:'emp',CLIENT:'client'};
+function resolveUiRole(apiRole,apiTitle){
+ const r=String(apiRole||'').trim().toUpperCase();
+ const jt=String(apiTitle||'').trim().toLowerCase();
+ if(r==='EMPLOYEE'&&/content\s*creator/i.test(jt))return 'cc';
+ return ROLE_API_TO_UI[r]||'';
+}
 const ROLE_UI_TO_API={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Content Creator':'CONTENT_CREATOR',Creative:'CREATIVE','Team Leader':'CONTENT_CREATOR',Client:'CLIENT'};
 const ROLE_API_TO_LABEL={ADMIN:'Admin',ACCOUNT_MANAGER:'Account Manager',CONTENT_CREATOR:'Content Creator',CREATIVE:'Creative',EMPLOYEE:'Creative',CLIENT:'Client'};
 
@@ -3436,9 +4041,13 @@ async function hydrateFromBackend(){
   if(!me){clearApiTokens();return}
   const meRole=me.role?.name||me.role;
   const meTitle=me.jobTitle?.name||'';
-  if(meRole==='EMPLOYEE'&&/content\s*creator/i.test(meTitle)&&S.role!=='cc'){
-   S.role='cc';
-   if(me.fullName){ME.cc=[me.fullName,meTitle];MEN.cc=me.fullName}
+  S.currentUserId=me.id??null;
+  S.backendRole=meRole?String(meRole).trim().toUpperCase():'';
+  S.jobTitle=meTitle||'';
+  const resolvedRole=resolveUiRole(meRole,meTitle);
+  if(resolvedRole&&S.role!==resolvedRole){
+   S.role=resolvedRole;
+   if(me.fullName){ME[resolvedRole]=[me.fullName,meTitle||ROLES[resolvedRole]];MEN[resolvedRole]=me.fullName}
    render(false);
   }
   if(me.email){
@@ -3635,9 +4244,13 @@ async function hydrateFromBackend(){
      ].filter(Boolean);
      const item=mk(t.id,t.title,kindMap[t.type]||'DIRECT',(t.status||'TODO').toUpperCase(),(t.priority||'MEDIUM').toUpperCase(),aName,byName,bName,ctx,pDate,eDate,t.description||'',t.dependsOnTaskId);
      item._id=t.id;
+     item.assignedTo=t.assignedTo??t.assignee?.id??null;
+     item.assigneeId=item.assignedTo;
      item.contentItemId=t.contentItemId||t.contentItem?.id||null;
-     item.submissionUrl=t.submissionUrl||'';
+     item.workLink=t.workLink||t.submissionUrl||'';
+     item.submissionUrl=item.workLink;
      item.submissionNotes=t.submissionNotes||'';
+     syncSingleTaskCache(item);
      TK.push(item);
      D.tasks.rows.push({_id:t.id,title:t.title,priority:(t.priority||'MEDIUM').toUpperCase(),assignedToId:aName,plannedDeadline:pDate,status:(t.status||'TODO').toUpperCase()});
     });
@@ -3749,8 +4362,11 @@ doLogin=async function(){
    else{setApiTokens(data.accessToken,data.refreshToken,data.user)}
    const apiRole=data.user?.role?.name||data.user?.role;
    const apiTitle=data.user?.jobTitle?.name||'';
-   if(apiRole==='EMPLOYEE'&&apiTitle==='Content Creator')S.role='cc';
-   else if(apiRole&&ROLE_API_TO_UI[apiRole])S.role=ROLE_API_TO_UI[apiRole];
+   S.backendRole=apiRole?String(apiRole).trim().toUpperCase():'';
+   S.jobTitle=apiTitle||'';
+   const resolvedRole=resolveUiRole(apiRole,apiTitle);
+   if(resolvedRole)S.role=resolvedRole;
+   S.currentUserId=data.user?.id??null;
    S.currentEmail=data.user?.email||v.email.trim().toLowerCase();
    if(S.role==='client'){
     const cBrand=data.user?.clientBrand?.name||D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===S.currentEmail)?.name||CLIENT_BRAND;
@@ -3866,6 +4482,7 @@ logout=function(){
   apiCall('/auth/logout',{method:'POST'}).catch(()=>{});
  }
  S.offlineMode=false;
+ S.currentUserId=null;S.backendRole='';S.jobTitle='';S.bf='all';S.btf='all';
  clearApiTokens();
  _origLogout();
 };
@@ -4096,37 +4713,18 @@ saveTask=function(){
 const _origTset=tset;
 tset=function(id,s,notes){
  const t=TK.find(x=>x.id===id);
+ if(t&&canReviewTask(t)&&(s==='COMPLETED'||s==='NEEDS_CHANGES')){
+  return submitTaskReviewDecision(id,s,notes||'');
+ }
  const prevStatus=t?.status;
- _origTset(id,s);
- if(t&&t.kind==='REVIEW'&&(s==='COMPLETED'||s==='NEEDS_CHANGES')){
-  const linkedIt=findItemForTask(t);
-  if(linkedIt){
-   const [it,plObj]=linkedIt;
-   const from=it.stage;
-   if(s==='COMPLETED'){
-    it.stage='CLIENT_REVIEW';
-    logH(it,STG[from]+' → '+STG.CLIENT_REVIEW,notes||'Approved in internal review');
-    note('“'+it.title+'” approved for client review',plObj.brand,false,['client','cc','emp','admin']);
-   }else{
-    it.stage='CHANGES_REQUESTED';
-    if(notes){
-     t.desc=notes;
-     it.comments.push({at:now(),by:ME[S.role][0],role:ROLES[S.role],v:it.v||1,t:notes});
-    }
-    logH(it,STG[from]+' → '+STG.CHANGES_REQUESTED,notes||'');
-    note('“'+it.title+'” returned with requested changes',plObj.brand,true,['cc','emp','am','admin'],{k:'review',brand:plObj.brand});
-   }
-  }
- }else if(t&&prevStatus&&prevStatus!==t.status){
+ const res=_origTset(id,s,notes);
+ if(t&&prevStatus&&prevStatus!==t.status){
   note('Task “'+t.title+'” status changed to '+lab(t.status),t.brand!=='—'?t.brand:'',true,[rl(t.assignee),'am','admin'].filter(Boolean),{k:'tasks'});
  }
  if(t?._id&&getApiToken()&&!S.offlineMode){
-  if(t.kind==='REVIEW'&&(s==='COMPLETED'||s==='NEEDS_CHANGES')){
-   apiCall('/tasks/'+t._id+'/review',{method:'PATCH',body:{decision:s,notes:notes||null}}).catch(err=>{if(prevStatus)t.status=prevStatus;if(err?.message)toast(err.message);view(false)});
-  }else{
-   apiCall('/tasks/'+t._id+'/status',{method:'PATCH',body:{status:t.status}}).catch(err=>{if(prevStatus)t.status=prevStatus;if(err?.message)toast(err.message);view(false)});
-  }
+  apiCall('/tasks/'+t._id+'/status',{method:'PATCH',body:{status:t.status}}).catch(err=>{if(prevStatus)t.status=prevStatus;if(err?.message)toast(err.message);view(false)});
  }
+ return res;
 };
 
 const _origUpS=upS;
@@ -4819,4 +5417,4 @@ else if(window.location.hash==='#landing'||window.location.hash==='#home')S.auth
 
 applyTheme();
 render();
-Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,submitTaskModal,confirmSubmitTask,reviewChangesModal,attachTaskModal,confirmAttachTask,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
+Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
