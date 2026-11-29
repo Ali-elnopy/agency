@@ -200,8 +200,12 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
     global.fetch = vi.fn(async (url, opts = {}) => {
       const path = String(url).replace(/^\/api\/v1/, '');
       const method = (opts.method || 'GET').toUpperCase();
-      const body = opts.body ? JSON.parse(opts.body) : null;
+      const body = opts.body instanceof FormData ? opts.body : (opts.body ? JSON.parse(opts.body) : null);
       apiCalls.push({ method, path, body });
+
+      if (path === '/files/upload' && method === 'POST') {
+        return { ok: true, status: 201, json: async () => ({ success: true, data: { url: '/api/files/design.png', filename: 'design.png' } }) };
+      }
 
       if (path === '/auth/login' && method === 'POST') {
         return {
@@ -652,6 +656,62 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
     expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/103/review' && c.body.decision === 'COMPLETED')).toBe(true);
     expect(window.findTaskById(101).status).toBe('COMPLETED');
     expect(window.findTaskById(103).status).toBe('COMPLETED');
+  });
+
+  it('submits work using Work Link and Message/Notes only (no file upload) and displays Changes Requested status & feedback prominently', async () => {
+    dbTasks[0].assignedTo = 60;
+    dbTasks[0].assignee = userMostafa;
+    await bootAs(userMostafa);
+    await waitFor(() => expect(window.S.currentUserId).toBe(60));
+
+    window.submitTaskModal(101);
+    expect(document.getElementById('st-file')).toBeNull();
+    document.getElementById('st-url').value = 'https://www.figma.com/file/mostafa-design-v1';
+    document.getElementById('st-notes').value = 'Initial hero design ready for review';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
+
+    expect(apiCalls.some((call) => call.path === '/files/upload')).toBe(false);
+    expect(apiCalls.some((call) => call.method === 'PATCH' && call.path === '/tasks/101/attach' && call.body.submissionUrl === 'https://www.figma.com/file/mostafa-design-v1' && call.body.submissionNotes === 'Initial hero design ready for review')).toBe(true);
+    expect(apiCalls.some((call) => call.method === 'PATCH' && call.path === '/tasks/101/status' && call.body.status === 'SUBMITTED')).toBe(true);
+
+    // Account Manager requests changes with feedback
+    await bootAs(userSara);
+    await waitFor(() => expect(window.findTaskById(103)?.status).toBe('IN_REVIEW'));
+    // Verify submission notes are stored on the task (AM can see them when opening the task detail)
+    expect(window.findTaskById(101)?.submissionNotes).toBe('Initial hero design ready for review');
+    window.reviewChangesModal(103);
+    document.getElementById('rc-notes').value = 'Adjust contrast on headline';
+    expect(await window.confirmReviewChanges(103)).toBe(true);
+
+    // Graphic Designer sees clear Changes Requested status & feedback on task card/row and when opening task
+    await bootAs(userMostafa);
+    await waitFor(() => expect(window.findTaskById(101)?.status).toBe('NEEDS_CHANGES'));
+    window.go('tasks');
+    window.S.tv = 'cards';
+    window.view(false);
+    const cardHtml = document.querySelector('[data-task-card="101"]')?.textContent || '';
+    expect(cardHtml).toContain('Changes Requested');
+    expect(cardHtml).toContain('Action required');
+    expect(cardHtml).toContain('Adjust contrast on headline');
+
+    window.tdet(101);
+    const detailHtml = document.getElementById('view')?.textContent || '';
+    expect(detailHtml).toContain('Changes Requested');
+    expect(detailHtml).toContain('Action required');
+    expect(detailHtml).toContain('Adjust contrast on headline');
+
+    // Inline editor is immediately open inside task details so employee can edit Work Link & Notes
+    expect(document.querySelector('[data-task-revision-editor="101"]')).toBeTruthy();
+    expect(document.getElementById('td-url').value).toBe('https://www.figma.com/file/mostafa-design-v1');
+    expect(document.getElementById('td-notes').value).toBe('Initial hero design ready for review');
+
+    document.getElementById('td-url').value = 'https://www.figma.com/file/mostafa-design-v2';
+    document.getElementById('td-notes').value = 'Updated contrast on headline';
+    expect(await window.submitTaskDetailEdit(101, true)).toBe(true);
+    expect(window.findTaskById(101).status).toBe('SUBMITTED');
+    expect(window.findTaskById(101).workLink).toBe('https://www.figma.com/file/mostafa-design-v2');
+    expect(window.findTaskById(101).submissionNotes).toBe('Updated contrast on headline');
+    expect(window.findTaskById(103).status).toBe('IN_REVIEW');
   });
 
   it('Resume button on NEEDS_CHANGES task opens modal with feedback, updates Work Link & Notes via Save & Resume, and resubmits for AM approval', async () => {
