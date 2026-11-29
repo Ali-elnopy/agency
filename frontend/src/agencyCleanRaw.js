@@ -1955,7 +1955,7 @@ function clientPlansPage(){
    const items=(p.items||[]).filter(i=>!q||[i.title,i.type,i.campaign,i.stage,STG[i.stage]].join(' ').toLowerCase().includes(q));
    const done=items.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length;
    const pct=items.length?Math.round(done/items.length*100):0;
-   return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><h2><a class="lk" onclick="openD({t:'plan',id:${p.id}})">${esc(p.title)}</a></h2><div class="mute" style="font-size:13px">${esc(p.platform||'—')} · ${esc(p.month||'')} · ${done}/${items.length} approved/published (${pct}%)</div></div><button class="btn sm t" onclick="openD({t:'plan',id:${p.id}})">Open full plan</button></div>${items.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Campaign</th><th scope="col">Date</th><th scope="col">Stage</th><th scope="col"></th></tr></thead><tbody>${items.map(i=>`<tr><td><a class="lk" onclick="openD({t:'item',id:${i.id}})">${esc(i.title)}</a> <span class="mute">v${esc(i.v||1)}</span></td><td><span class="tag">${esc(i.type)}</span></td><td>${esc(i.campaign||'—')}</td><td><span class="mono">${esc(i.date||'—')}</span></td><td>${SP(i.stage||'DRAFT')}</td><td><button class="btn sm t" onclick="openD({t:'item',id:${i.id}})">View &amp; comment</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:12px 0 0">No content items shared in this plan yet.</p>'}</div>`;
+   return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><h2><a class="lk" onclick="openD({t:'plan',id:${p.id}})">${esc(p.title)}</a></h2><div class="mute" style="font-size:13px">${esc(p.platform||'—')} · ${esc(p.month||'')} · ${done}/${items.length} approved/published (${pct}%)</div></div><button class="btn sm t" onclick="openD({t:'plan',id:${p.id}})">Open full plan</button></div>${items.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Campaign</th><th scope="col">Date</th><th scope="col">Stage</th><th scope="col"></th></tr></thead><tbody>${items.map(i=>`<tr><td><a class="lk" onclick="openD({t:'item',id:${i.id}})">${esc(i.title)}</a> <span class="mute">v${esc(i.v||1)}</span></td><td><span class="tag">${esc(i.type)}</span></td><td>${esc(i.campaign||'—')}</td><td><span class="mono">${esc(i.date||'—')}</span></td><td>${SP(i.stage||'DRAFT')}</td><td><div class="ra">${can2(i,'APPROVED')?`<button class="btn sm p" onclick="mvAsk(${i.id},'APPROVED')">Approve</button>`:''}${can2(i,'CHANGES_REQUESTED')?`<button class="btn sm dg" onclick="mvAsk(${i.id},'CHANGES_REQUESTED')">Request changes</button>`:''}<button class="btn sm t" onclick="openD({t:'item',id:${i.id}})">Review details</button></div></td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:12px 0 0">No content items shared in this plan yet.</p>'}</div>`;
   }).join(''):'<div class="card empty"><span class="chip">'+ic('cal')+'</span><h2>No content plans shared yet</h2><p class="mute">Your account manager will share your monthly content plan here once ready.</p></div>');
 }
 PAGES.onboarding=obPage;PAGES.brief=()=>listPage('briefs');PAGES.strategy=()=>stratPage();PAGES.plans=()=>S.role==='client'?clientPlansPage():contentPage();
@@ -2508,6 +2508,9 @@ async function submitTaskReviewDecision(id,decision,notes=''){
    if(isApproved){
     it.stage='CLIENT_REVIEW';
     it.clientReviewStatus='PENDING_CLIENT_REVIEW';
+    const subUrl=creationTask?.workLink||creationTask?.submissionUrl||'';
+    if(subUrl){it.link=subUrl;it.materialUrl=subUrl}
+    if(!it.notes&&creationTask?.submissionNotes)it.notes=creationTask.submissionNotes;
     logH(it,STG[from]+' → '+STG.CLIENT_REVIEW,cleanNotes||'Approved in internal review');
     note('“'+it.title+'” approved for client review',plObj.brand,false,['client','cc','emp','admin']);
    }else{
@@ -4705,9 +4708,11 @@ function loadItemRevisions(id){
     at:r.createdAt?String(r.createdAt).slice(0,16).replace('T',' '):now(),
     by:r.creator?.fullName||'',
     reason:r.changeReason||r.source||'',
-    s:{title:r.title,type:r.type,date:r.scheduledDate?String(r.scheduledDate).slice(0,10):'',caption:r.caption||'',notes:r.notes||'',reference:r.reference||'',materialUrl:r.materialUrl||'',toneOfVoice:r.toneOfVoice||''}
+    s:{title:r.title,type:r.type,date:r.scheduledDate?String(r.scheduledDate).slice(0,10):'',caption:r.caption||'',notes:r.notes||r.submissionNotes||'',reference:r.reference||'',materialUrl:r.materialUrl||r.submissionUrl||'',toneOfVoice:r.toneOfVoice||''}
    }));
    it.vers=mapped;
+   const latestUrl=mapped[0]?.s?.materialUrl||'';
+   if(latestUrl&&!it.link&&!it.materialUrl){it.link=latestUrl;it.materialUrl=latestUrl}
    const maxV=Math.max(it.v||1,...mapped.map(x=>x.v||1));
    it.v=maxV;
    it._revsLoaded=true;
@@ -4814,11 +4819,19 @@ async function mv(id,to,reason){
 
  if(prevStage==='CHANGES_REQUESTED'&&to==='IN_REVIEW'){snapV(i);i.v=(i.v||1)+1}
  i.stage=to;
+ if(isClientReview){
+  i.clientReviewStatus=to==='APPROVED'?'APPROVED':'CHANGES_REQUESTED';
+ }
  if(isInternalReviewDecision){
   if(to==='CLIENT_REVIEW'){
+   i.clientReviewStatus='PENDING_CLIENT_REVIEW';
+   const subUrl=linked.creation?.workLink||linked.creation?.submissionUrl||'';
+   if(subUrl){i.link=subUrl;i.materialUrl=subUrl}
+   if(!i.notes&&linked.creation?.submissionNotes)i.notes=linked.creation.submissionNotes;
    if(linked.creation)linked.creation.status='COMPLETED';
    if(linked.review)linked.review.status='COMPLETED';
   }else if(to==='CHANGES_REQUESTED'){
+   i.clientReviewStatus='CHANGES_REQUESTED';
    if(linked.creation)linked.creation.status='NEEDS_CHANGES';
    if(linked.review){linked.review.status='NEEDS_CHANGES';if(reason)linked.review.desc=reason}
   }
@@ -4835,11 +4848,12 @@ async function mv(id,to,reason){
   if(reason)i.comments.push({at:now(),by:ME[S.role][0],role:ROLES[S.role],v:i.v,t:reason});
  }
  logH(i,STG[prevStage]+' → '+STG[to],reason);
- note('“'+i.title+'” moved to '+STG[to].toLowerCase(),p.brand,!['CLIENT_REVIEW','APPROVED','PUBLISHED'].includes(to),{IN_REVIEW:['am','admin'],CLIENT_REVIEW:['client','cc','admin'],CHANGES_REQUESTED:['cc','emp','am','admin'],APPROVED:['am','cc','admin'],PUBLISHED:['client','cc','admin']}[to],{k:'review',brand:p.brand});
+ const notifyRoles=isClientReview&&to==='CHANGES_REQUESTED'?['am','admin']:{IN_REVIEW:['am','admin'],CLIENT_REVIEW:['client','cc','admin'],CHANGES_REQUESTED:['cc','emp','am','admin'],APPROVED:['am','cc','admin'],PUBLISHED:['client','cc','admin']}[to];
+ note('“'+i.title+'” moved to '+STG[to].toLowerCase(),p.brand,!['CLIENT_REVIEW','APPROVED','PUBLISHED'].includes(to),notifyRoles,{k:'review',brand:p.brand});
  toast(prevStage==='CHANGES_REQUESTED'&&to==='IN_REVIEW'?'Submitted v'+i.v+' for internal review':'Moved to '+STG[to]);
  view(false);
 }
-function mvAsk(id,to){if(to!=='CHANGES_REQUESTED')return mv(id,to);ask('Request changes',[['reason','What needs to change? *','textarea']],v=>(v.reason||'').trim()?mv(id,to,v.reason.trim()):toast('A reason is required'))}
+function mvAsk(id,to){if(to!=='CHANGES_REQUESTED')return mv(id,to);const title=S.role==='client'?'Request changes from Account Manager':'Request changes';ask(title,[['reason','What needs to change? *','textarea']],v=>(v.reason||'').trim()?mv(id,to,v.reason.trim()):toast('A reason is required'))}
 function cmt(id){ask('Add a comment',[['t','Comment','textarea']],v=>{if(!(v.t||'').trim())return;const[i]=fItem(id);i.comments.push({at:now(),by:ME[S.role][0],role:ROLES[S.role],v:i.v,t:v.t.trim()});view(false)})}
 function setLink(id){ask('Attach external file link',[['u','File URL (Drive, Figma, Dropbox…)'],['notes','Text & Notes (optional)','textarea']],async v=>{const u=(v.u||'').trim(),n=(v.notes||'').trim();if(u&&!safeUrl(u))return toast('Use an http:// or https:// URL');const [i]=fItem(id);const prev={link:i.link,materialUrl:i.materialUrl,notes:i.notes};i.link=u;i.materialUrl=u;if(n)i.notes=n;if(i._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){try{await apiCall('/content-items/'+i._id,{method:'PATCH',body:{materialUrl:u||null,...(n?{notes:n}:{})}})}catch(err){Object.assign(i,prev);toast(err?.message||'Could not save link');return view(false)}}toast('External link saved (link only, file stays external)');view(false)})}
 function pubRec(id){
@@ -4900,18 +4914,25 @@ function resolveChangeReq(crId){
   }
   cr.status='RESOLVED';cr.accountManagerNotes=notes;
   const f=allI().find(([it])=>it._id===cr.contentItemId||it.id===cr.contentItemId||it.title===cr.itemTitle);
-  if(f){const[it]=f;it.stage='CLIENT_REVIEW';logH(it,'Change request resolved → Client review',notes)}
+  if(f){const[it]=f;it.stage='CLIENT_REVIEW';it.clientReviewStatus='PENDING_CLIENT_REVIEW';logH(it,'Change request resolved → Client review',notes);note('“'+it.title+'” is ready for your review again',f[1].brand,false,['client'],{k:'review'})}
   toast('Change request resolved · sent back to client');
   view(false);
  });
 }
 function forwardChangeReq(crId){
  const cr=CHANGE_REQS.find(x=>x.id===crId||x._id===crId);if(!cr)return;
- const staff=[...new Set([...EMP,...D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName)])];
+ const brandMembers=(cr.brand&&cr.brand!=='—')?getBrandTeamMembers(cr.brand):[];
+ const staffList=brandMembers.length
+  ?brandMembers.map(m=>({id:m.id,fullName:m.fullName}))
+  :[...new Set([...EMP,...D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName)])].map(name=>({id:API_CACHE.usersByName[name]||null,fullName:name}));
+ const fItemMatch=allI().find(([it])=>it._id===cr.contentItemId||it.id===cr.contentItemId||it.title===cr.itemTitle);
+ const linked=fItemMatch?findLinkedTasks(fItemMatch[0]):{creation:null};
+ const defaultAssigneeId=linked.creation?.assignedTo||null;
+ const defaultAssigneeName=linked.creation?.assignee||'';
  const defDate=new Date(Date.now()+3*864e5).toISOString().slice(0,10);
- modal(`<div class="dlg"><h2>Forward change request to team</h2><p class="mute" style="margin:0 0 14px">“${esc(cr.itemTitle)}” — ${esc(cr.clientNotes)}</p>
+ modal(`<div class="dlg" data-forward-cr-id="${cr.id}"><h2>Forward change request to team</h2><p class="mute" style="margin:0 0 14px">“${esc(cr.itemTitle)}” — ${esc(cr.clientNotes)}</p>
   <div class="pg">
-   <div class="fl"><label>Assign to</label><select id="fcr-to">${staff.map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('')}</select></div>
+   <div class="fl"><label>Assign to</label><select id="fcr-to">${staffList.map(u=>{const sel=(defaultAssigneeId&&u.id&&Number(defaultAssigneeId)===Number(u.id))||(defaultAssigneeName&&u.fullName===defaultAssigneeName);return `<option value="${esc(u.fullName)}" data-user-id="${u.id||''}" ${sel?'selected':''}>${esc(u.fullName)}</option>`}).join('')}</select></div>
    <div class="fl"><label>Priority</label><select id="fcr-pr">${['LOW','MEDIUM','HIGH','URGENT'].map(p=>`<option value="${p}" ${p==='HIGH'?'selected':''}>${p}</option>`).join('')}</select></div>
    <div class="fl"><label>Planned deadline</label><input id="fcr-dl" type="date" value="${defDate}"></div>
    <div class="fl" style="grid-column:1/-1"><label>Instructions for team</label><textarea id="fcr-notes" placeholder="Additional guidance…"></textarea></div>
@@ -4922,22 +4943,51 @@ function forwardChangeReq(crId){
 async function confirmForwardChangeReq(crId){
  const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
  const cr=CHANGE_REQS.find(x=>x.id===crId||x._id===crId);if(!cr)return;
- const assignee=$('#fcr-to')?.value||EMP[0]||'';
+ const selEl=$('#fcr-to');
+ const assignee=selEl?.value||EMP[0]||'';
+ const selectedOpt=selEl?.selectedOptions?.[0];
+ const optUid=Number(selectedOpt?.getAttribute('data-user-id')||0)||null;
  const priority=$('#fcr-pr')?.value||'HIGH';
  const planned=$('#fcr-dl')?.value||TODAY;
  const notes=($('#fcr-notes')?.value||'').trim();
  dlg._submitted=true;
+ let apiRes=null;
  if(cr._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   const body={notes:notes||null,priority,plannedDeadline:new Date(planned).toISOString()};
-  const uid=API_CACHE.usersByName[assignee];
+  const uid=optUid||API_CACHE.usersByName[assignee];
   if(uid)body.assignedTo=uid;
-  try{await apiCall('/client-change-requests/'+cr._id+'/forward',{method:'PATCH',body})}
+  try{apiRes=await apiCall('/client-change-requests/'+cr._id+'/forward',{method:'PATCH',body})}
   catch(err){dlg._submitted=false;return toast(err?.message||'Could not forward change request')}
  }
  cr.status='ACCEPTED';cr.accountManagerNotes=notes;
  const f=allI().find(([it])=>it._id===cr.contentItemId||it.id===cr.contentItemId||it.title===cr.itemTitle);
- if(f){const[it]=f;it.stage='CHANGES_REQUESTED';logH(it,'Forwarded change request to '+assignee,notes||cr.clientNotes)}
- TK.unshift(mk(++IDN,'Modify: '+cr.itemTitle,'CREATION','TODO',priority,assignee,MEN[S.role],cr.brand,[cr.itemTitle],planned,planned,cr.clientNotes+(notes?'\n\nAM: '+notes:'')));
+ const itemObj=f?f[0]:null;
+ const planObj=f?f[1]:null;
+ if(itemObj){itemObj.stage='CHANGES_REQUESTED';itemObj.clientReviewStatus='IN_MODIFICATION';logH(itemObj,'Forwarded change request to '+assignee,notes||cr.clientNotes)}
+ const modApi=apiRes?.modificationTask;
+ const revApi=apiRes?.reviewTask;
+ const modId=Number(modApi?.id||++IDN);
+ const uid=Number(modApi?.assignedTo||optUid||API_CACHE.usersByName[assignee]||0)||null;
+ const ctx=[planObj?.platform,planObj?.title,itemObj?.title||cr.itemTitle].filter(Boolean);
+ const modTask=mk(modId,modApi?.title||('Modify: '+cr.itemTitle),'CREATION',(modApi?.status||'TODO').toUpperCase(),(modApi?.priority||priority).toUpperCase(),assignee,MEN[S.role],cr.brand,ctx,modApi?.plannedDeadline?String(modApi.plannedDeadline).slice(0,10):planned,modApi?.effectiveDeadline?String(modApi.effectiveDeadline).slice(0,10):planned,modApi?.description||(cr.clientNotes+(notes?'\n\nAM: '+notes:'')));
+ modTask._id=modId;
+ modTask.assignedTo=uid;
+ modTask.assigneeId=uid;
+ modTask.contentItemId=Number(modApi?.contentItemId||itemObj?._id||itemObj?.id||cr.contentItemId||0)||null;
+ syncSingleTaskCache(modTask);
+ TK.unshift(modTask);
+ if(revApi){
+  const revId=Number(revApi.id||++IDN);
+  const revUid=Number(revApi.assignedTo||S.currentUserId||0)||null;
+  const revName=(revUid&&API_CACHE.usersById?.[revUid])||MEN[S.role];
+  const revTask=mk(revId,revApi.title||('Review: '+cr.itemTitle),'REVIEW',(revApi.status||'TODO').toUpperCase(),(revApi.priority||'HIGH').toUpperCase(),revName,MEN[S.role],cr.brand,ctx,revApi.plannedDeadline?String(revApi.plannedDeadline).slice(0,10):planned,revApi.effectiveDeadline?String(revApi.effectiveDeadline).slice(0,10):planned,revApi.description||'',modId);
+  revTask._id=revId;
+  revTask.assignedTo=revUid;
+  revTask.assigneeId=revUid;
+  revTask.contentItemId=modTask.contentItemId;
+  syncSingleTaskCache(revTask);
+  TK.unshift(revTask);
+ }
  closeM();
  toast('Forwarded to '+assignee+' · modification task created');
  view(false);
@@ -4950,13 +5000,17 @@ itemDet=function(id){const b=_id(id);if(!b)return b;const[i]=fItem(id),R=S.role,
  const pendingCr=(R==='am'||R==='admin')?CHANGE_REQS.filter(cr=>cr.status==='PENDING'&&(cr.contentItemId===i._id||cr.contentItemId===i.id||cr.itemTitle===i.title)):[];
  const lnkTasks=findLinkedTasks(i);
  const taskDoneNotApproved=lnkTasks.creation?.status==='COMPLETED'&&!['APPROVED','PUBLISHED'].includes(i.stage);
- const lastChangeReq=[...(i.hist||[])].reverse().find(h=>String(h.a||'').includes('Changes requested'));
+ const visibleComments=R==='client'?i.comments.filter(c=>c.role==='Client'||c.role==='Account Manager'):i.comments;
+ const visibleHistory=R==='client'?i.hist.filter(h=>h.role==='Client'||h.role==='Account Manager'):i.hist;
+ const lastChangeReq=[...visibleHistory].reverse().find(h=>String(h.a||'').includes('Changes requested'));
  const auditSummary=`<dl class="kv" style="margin:12px 0 0">${kvh([['Current version','Version '+esc(i.v)],['Approved by',esc(i.approvedBy||'Not approved by client yet')],['Approved at',esc(i.approvedAt||'—')],['Last changes requested by',lastChangeReq?`${esc(lastChangeReq.by)} (${esc(lastChangeReq.role)}) · v${esc(lastChangeReq.v)} · ${esc(lastChangeReq.at)}${lastChangeReq.r?' — '+esc(lastChangeReq.r):''}`:'None']])}</dl>`;
+ const extLink=i.link||i.materialUrl||(R!=='client'?(lnkTasks.creation?.workLink||lnkTasks.creation?.submissionUrl||''):'');
+ const extNotes=i.notes||(R!=='client'?(lnkTasks.creation?.submissionNotes||''):'');
  return b+cd('Workflow',`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${SP(i.stage)}<span class="tag">Version ${esc(i.v)}</span>${bt||'<span class="mute">No action needed from your role right now.</span>'}${(R==='cc'||R==='emp')&&i.stage==='CHANGES_REQUESTED'?`<button class="btn sm" onclick="editItem(${id})">Edit content</button>`:''}</div>`+ow(i)+auditSummary+(taskDoneNotApproved?'<div class="note" style="margin-top:12px"><b>ℹ</b><span>Internal task is completed, but this content is not approved by the client yet.</span></div>':'')+(pendingCr.length?`<div class="note wn" style="margin-top:12px;flex-direction:column;align-items:flex-start;gap:8px"><b>Client change request pending</b>${pendingCr.map(cr=>`<div>${esc(cr.clientNotes)} <span class="mute">(${esc(cr.createdAt)})</span></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm p" onclick="resolveChangeReq(${cr.id})">Resolve &amp; resend to client</button><button class="btn sm" onclick="forwardChangeReq(${cr.id})">Forward to team</button></div>`).join('')}</div>`:''))
- +cd('External file',`<p class="mute" style="margin:0 0 8px;font-size:12px">Stores the external link only — the file itself stays hosted outside the system.</p><dl class="kv" style="margin:0">${kvh([['Link',lk(i.link||i.materialUrl)],['Text & Notes',esc(i.notes||'—')]])}</dl>${R==='cc'||R==='emp'?`<button class="btn sm" style="margin-top:10px" onclick="setLink(${id})">${i.link||i.materialUrl?'Change':'Attach'} link &amp; notes</button>`:''}`)
+ +cd('External file',`<p class="mute" style="margin:0 0 8px;font-size:12px">Stores the external link only — the file itself stays hosted outside the system.</p><dl class="kv" style="margin:0">${kvh([['Link',lk(extLink)],['Text & Notes',esc(extNotes||'—')]])}</dl>${R==='cc'||R==='emp'?`<button class="btn sm" style="margin-top:10px" onclick="setLink(${id})">${extLink?'Change':'Attach'} link &amp; notes</button>`:''}`)
  +(i.pub?cd('Publishing tracking',`<p class="mute" style="margin:0 0 10px;font-size:12px">Manual publishing record (not automatic social media posting).</p><dl class="kv" style="margin:0">${kvh([['Publish status',pill(i.pub.status||'PUBLISHED')],['Publish date',esc(i.pub.d)||'—'],['Post link',lk(i.pub.u)],['Published by',esc(i.pub.by||'—')],['Notes',esc(i.pub.n)||'—']])}</dl>`+(R!=='client'&&can2(i,'PUBLISHED')&&i.pub.status!=='PUBLISHED'?`<button class="btn sm" style="margin-top:10px" onclick="pubRec(${id})">Update publishing</button>`:'')):i.stage==='APPROVED'?cd('Publishing tracking','<p class="mute" style="margin:0">Approved by client — waiting for manual publishing record.</p>'):'')
- +cd('Comments ('+i.comments.length+')',(i.comments.map(c=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(c.by)}</b> <span class="mute" style="font-size:12px">${esc(c.role)} · v${esc(c.v)} · ${esc(c.at)}</span><div>${esc(c.t)}</div></div>`).join('')||'<p class="mute" style="margin:0">No comments yet.</p>')+`<button class="btn sm" style="margin-top:12px" onclick="cmt(${id})">+ Add comment</button>`)
- +cd('Previous versions ('+(i.vers||[]).length+')',(i.vers||[]).slice().reverse().map(x=>`<details style="padding:8px 0;border-top:1px solid var(--line)"><summary><b>Version ${esc(x.v)}</b> <span class="mute">${esc(x.at)}${x.by?' · '+esc(x.by):''}${x.reason?' · '+esc(x.reason):''}</span> <button type="button" class="btn sm t" style="margin-left:8px" onclick="event.preventDefault();viewRevisionSnapshot(${id},'${esc(x._id||x.v)}')">View snapshot</button></summary><dl class="kv" style="margin:8px 0 0">${kvh(Object.entries(x.s||{}).filter(([k,v])=>v&&typeof v!=='object'&&!['id','_id','platform','assignee','priority','status'].includes(k)).map(([k,v])=>[esc(FL[k]||k),esc(v).replace(/\n/g,'<br>')]))}</dl></details>`).join('')||'<p class="mute" style="margin:0">No earlier versions yet.</p>')+cd('Decision history',i.hist.slice().reverse().map(h=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(h.a)}</b> <span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(h.role)} · v${esc(h.v)} · ${esc(h.at)}</span>${h.r?`<div>${esc(h.r)}</div>`:''}</div>`).join('')||'<p class="mute" style="margin:0">No decisions yet. Earlier versions and comments are always kept.</p>')};
+ +cd('Comments ('+visibleComments.length+')',(visibleComments.map(c=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(c.by)}</b> <span class="mute" style="font-size:12px">${esc(c.role)} · v${esc(c.v)} · ${esc(c.at)}</span><div>${esc(c.t)}</div></div>`).join('')||(R==='client'?'<p class="mute" style="margin:0">No client messages yet. Use “Request changes” to send notes to your Account Manager.</p>':'<p class="mute" style="margin:0">No comments yet.</p>'))+(R==='client'?'':`<button class="btn sm" style="margin-top:12px" onclick="cmt(${id})">+ Add comment</button>`))
+ +cd('Previous versions ('+(i.vers||[]).length+')',(i.vers||[]).slice().reverse().map(x=>`<details style="padding:8px 0;border-top:1px solid var(--line)"><summary><b>Version ${esc(x.v)}</b> <span class="mute">${esc(x.at)}${R!=='client'&&x.by?' · '+esc(x.by):''}${R!=='client'&&x.reason?' · '+esc(x.reason):''}</span> <button type="button" class="btn sm t" style="margin-left:8px" onclick="event.preventDefault();viewRevisionSnapshot(${id},'${esc(x._id||x.v)}')">View snapshot</button></summary><dl class="kv" style="margin:8px 0 0">${kvh(Object.entries(x.s||{}).filter(([k,v])=>v&&typeof v!=='object'&&!['id','_id','platform','assignee','priority','status'].includes(k)).map(([k,v])=>[esc(FL[k]||k),esc(v).replace(/\n/g,'<br>')]))}</dl></details>`).join('')||'<p class="mute" style="margin:0">No earlier versions yet.</p>')+cd('Decision history',visibleHistory.slice().reverse().map(h=>`<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(h.a)}</b> <span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(h.role)} · v${esc(h.v)} · ${esc(h.at)}</span>${h.r?`<div>${esc(h.r)}</div>`:''}</div>`).join('')||'<p class="mute" style="margin:0">No decisions yet. Earlier versions and comments are always kept.</p>')};
 /* shared helpers */
 const allI=()=>PLANS.flatMap(p=>p.items.map(i=>[i,p]));
 const myBrands=()=>{if(S.role==='client')return[curClientBrand()];const m=S.role==='am'?D.brands.rows.filter(b=>b.accountManagerId===MEN.am).map(b=>b.name):[];return m.length?m:D.brands.rows.map(b=>b.name)};
@@ -4967,8 +5021,8 @@ const sec=(t,l)=>crd(t+' <span class="mute">('+l.length+')</span>',l.length?`<di
 const by=s=>{const q=(S.q||'').trim().toLowerCase();return allI().filter(vis).filter(([i])=>i.stage===s).filter(([i,p])=>!q||[i.title,i.type,i.platform,i.assignee,i.stage,STG[i.stage],p.brand,p.title].join(' ').toLowerCase().includes(q))};
 /* review pages */
 PAGES.review=()=>{const R=S.role;
- if(R==='client'){const cb=curClientBrand(),d=allI().filter(vis).flatMap(([i])=>i.hist.filter(h=>h.role==='Client').map(h=>[i,h]));
-  return hdr('Content review','Content delivered to you for approval.')+crd('Content plan shared with you',PLANS.filter(p=>p.brand===cb).map(p=>bar(p.platform+' · '+p.title,p.items.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length,p.items.length)).join('')||'<p class="mute" style="margin:0">No plan shared yet.</p>')+sec('Awaiting your review',by('CLIENT_REVIEW'))+sec('Approved',by('APPROVED'))+sec('Published',by('PUBLISHED'))+crd('Your review history',d.map(([i,h])=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><a class="lk" onclick="openD({t:'item',id:${i.id}})">${esc(i.title)}</a> · ${esc(h.a)} <span class="mute">${esc(h.at)}</span>${h.r?`<div class="mute">${esc(h.r)}</div>`:''}</div>`).join('')||'<p class="mute" style="margin:0">No decisions yet.</p>')}
+ if(R==='client'){const cb=curClientBrand(),d=allI().filter(vis).flatMap(([i])=>i.hist.filter(h=>h.role==='Client').map(h=>[i,h])),myCrs=CHANGE_REQS.filter(cr=>cr.brand===cb),crStatusLbl=s=>s==='PENDING'?'Pending with Account Manager':s==='ACCEPTED'?'In modification (with Account Manager)':s==='RESOLVED'?'Resolved — ready for review':s;
+  return hdr('Content review','Content delivered to you by your Account Manager for approval.')+crd('Content plan shared with you',PLANS.filter(p=>p.brand===cb).map(p=>bar(p.platform+' · '+p.title,p.items.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length,p.items.length)).join('')||'<p class="mute" style="margin:0">No plan shared yet.</p>')+sec('Awaiting your review',by('CLIENT_REVIEW'))+sec('Changes requested (with Account Manager)',by('CHANGES_REQUESTED'))+(myCrs.length?crd('Your change requests ('+myCrs.length+')',`<div class="tw"><table><thead><tr><th scope="col">Item</th><th scope="col">Your request</th><th scope="col">Account Manager notes</th><th scope="col">Status</th><th scope="col">Date</th></tr></thead><tbody>${myCrs.map(cr=>`<tr><td><b>${esc(cr.itemTitle)}</b></td><td>${esc(cr.clientNotes)}</td><td>${esc(cr.accountManagerNotes||'—')}</td><td>${pill(crStatusLbl(cr.status))}</td><td><span class="mono">${esc(cr.createdAt)}</span></td></tr>`).join('')}</tbody></table></div>`):'')+sec('Approved',by('APPROVED'))+sec('Published',by('PUBLISHED'))+crd('Your review history',d.map(([i,h])=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><a class="lk" onclick="openD({t:'item',id:${i.id}})">${esc(i.title)}</a> · ${esc(h.a)} <span class="mute">${esc(h.at)}</span>${h.r?`<div class="mute">${esc(h.r)}</div>`:''}</div>`).join('')||'<p class="mute" style="margin:0">No decisions yet.</p>')}
  if(R==='cc'||R==='emp'){
   const assignedToReview=by('IN_REVIEW').filter(([i])=>isAuthorizedReviewer(i));
   const revSec=assignedToReview.length?sec('Assigned to me for internal review',assignedToReview):'';
@@ -5219,7 +5273,7 @@ const _v3=view;view=function(sk=true){enforceRoleRoute();ens();return _v3(sk)};
 
 /* ===== v10: gaps found on re-check ===== */
 function snapV(i){(i.vers=i.vers||[]).push({v:i.v,at:now(),s:Object.fromEntries(Object.entries(i).filter(([k])=>!['hist','comments','vers','pub','stage','v'].includes(k)))})}
-function ow(i){const o={DRAFT:i.assignee||'Content Creator',CHANGES_REQUESTED:i.assignee||'Content Creator',IN_REVIEW:'Account Manager',CLIENT_REVIEW:'Client',APPROVED:'Account Manager (to publish)',PUBLISHED:'—'}[i.stage],h=i.hist[i.hist.length-1],since=h?esc(h.at):'Not started',days=h?Math.floor((Date.now()-new Date(h.at.replace(' ','T')))/864e5):0,dly=i.stage!=='PUBLISHED'&&((i.date&&i.date<TODAY)||days>=3);
+function ow(i){const isCl=S.role==='client',o={DRAFT:isCl?'Account Manager':'Content Creator',CHANGES_REQUESTED:isCl?'Account Manager':'Content Creator',IN_REVIEW:'Account Manager',CLIENT_REVIEW:'Client',APPROVED:'Account Manager (to publish)',PUBLISHED:'—'}[i.stage];if(!isCl&&(i.stage==='DRAFT'||i.stage==='CHANGES_REQUESTED')&&i.assignee)return `<dl class="kv" style="margin:14px 0 0">${kvh([['Current owner',esc(i.assignee)],['Since',i.hist[i.hist.length-1]?esc(i.hist[i.hist.length-1].at):'Not started'],['Delay',(i.stage!=='PUBLISHED'&&((i.date&&i.date<TODAY)||(i.hist[i.hist.length-1]&&Math.floor((Date.now()-new Date(i.hist[i.hist.length-1].at.replace(' ','T')))/864e5)>=3)))?'<span class="pill er">Delayed</span>':'<span class="pill ok">On track</span>']])}</dl>`;const h=i.hist[i.hist.length-1],since=h?esc(h.at):'Not started',days=h?Math.floor((Date.now()-new Date(h.at.replace(' ','T')))/864e5):0,dly=i.stage!=='PUBLISHED'&&((i.date&&i.date<TODAY)||days>=3);
  return `<dl class="kv" style="margin:14px 0 0">${kvh([['Current owner',esc(o)],['Since',since],['Delay',dly?'<span class="pill er">Delayed</span>':'<span class="pill ok">On track</span>']])}</dl>`}
 function reqItem(id){
  const r=REQ.find(x=>x.id===id||x._id===id),p=r&&PLANS.find(x=>x.brand===r.brand);
@@ -5262,6 +5316,7 @@ function kp(){const R=S.role,cb=curClientBrand(),mb=myBrands(),L=allI().filter(v
   ['Plans needing action',plansNeed,"go('brands')"],
   ['Waiting for my review',n('IN_REVIEW'),"go('review')"],
   ['Waiting for the client',n('CLIENT_REVIEW'),"go('review')"],
+  ['Client change requests',CHANGE_REQS.filter(cr=>cr.status==='PENDING'&&mb.includes(cr.brand)).length,"go('review')"],
   ['Plan completion',pc,"go('reports')"],
   ['Overdue tasks',odCnt,"S.tw='team';go('tasks')"]
  ]
