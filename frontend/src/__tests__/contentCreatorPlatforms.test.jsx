@@ -7,10 +7,15 @@ describe('CONTENT_CREATOR End-to-End Platform -> Plan -> Content Item flow & Dat
   const apiCalls = [];
   let dbAccounts = [];
   let dbPlans = [];
+  let dbCampaigns = [];
   let dbItems = [];
+  let nextCampId = 802;
+  let nextItemId = 902;
 
   beforeEach(() => {
     apiCalls.length = 0;
+    nextCampId = 802;
+    nextItemId = 902;
     sessionStorage.clear();
     localStorage.clear();
     document.body.innerHTML = '';
@@ -20,6 +25,9 @@ describe('CONTENT_CREATOR End-to-End Platform -> Plan -> Content Item flow & Dat
     ];
     dbPlans = [
       { id: 701, brandId: 123, platformAccountId: 501, title: 'Nov Plan', year: 2026, month: 11, monthlyGoals: 'Grow reach', notes: 'Focus reels', status: 'DRAFT', brand: { id: 123, name: 'menna' }, platformAccount: { id: 501, platform: 'INSTAGRAM', accountName: '@menna.ig', isActive: true } },
+    ];
+    dbCampaigns = [
+      { id: 801, contentPlanId: 701, name: 'Existing Nov Campaign', objective: 'Boost saves', startDate: '2026-11-05T00:00:00.000Z', endDate: '2026-11-25T00:00:00.000Z' },
     ];
     dbItems = [
       { id: 901, contentPlanId: 701, campaignId: null, title: 'Launch Reel', type: 'REEL', scheduledDate: '2026-11-15T00:00:00.000Z', reference: null, toneOfVoice: 'Energetic', caption: 'Hello', notes: 'Note 1', clientReviewStatus: 'NOT_READY', publishStatus: 'NOT_PUBLISHED' },
@@ -109,6 +117,30 @@ describe('CONTENT_CREATOR End-to-End Platform -> Plan -> Content Item flow & Dat
           json: async () => ({ success: true, data: created }),
         };
       }
+      if (path.startsWith('/campaigns') && method === 'GET') {
+        const u = new URL('http://localhost' + path);
+        const cpId = u.searchParams.get('contentPlanId');
+        const list = cpId ? dbCampaigns.filter((c) => Number(c.contentPlanId) === Number(cpId)) : dbCampaigns;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: { campaigns: list, total: list.length } }),
+        };
+      }
+      if (path === '/campaigns' && method === 'POST') {
+        const created = {
+          id: nextCampId++,
+          ...body,
+          startDate: `${body.startDate}T00:00:00.000Z`,
+          endDate: `${body.endDate}T00:00:00.000Z`,
+        };
+        dbCampaigns.push(created);
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({ success: true, data: created }),
+        };
+      }
       if (path.startsWith('/content-items') && method === 'GET') {
         const u = new URL('http://localhost' + path);
         const cpId = u.searchParams.get('contentPlanId');
@@ -120,9 +152,11 @@ describe('CONTENT_CREATOR End-to-End Platform -> Plan -> Content Item flow & Dat
         };
       }
       if (path === '/content-items' && method === 'POST') {
+        const camp = body.campaignId ? dbCampaigns.find((c) => Number(c.id) === Number(body.campaignId)) : null;
         const created = {
-          id: 902,
+          id: nextItemId++,
           ...body,
+          campaign: camp ? { id: camp.id, name: camp.name } : null,
           scheduledDate: `${body.scheduledDate}T00:00:00.000Z`,
           clientReviewStatus: 'NOT_READY',
           publishStatus: 'NOT_PUBLISHED',
@@ -320,5 +354,118 @@ describe('CONTENT_CREATOR End-to-End Platform -> Plan -> Content Item flow & Dat
       expect(document.getElementById('view').innerHTML).not.toContain('Holiday Story Updated');
       expect(document.getElementById('view').innerHTML).toContain('No content items in this monthly plan yet.');
     });
+  });
+
+  it('syncs existing and newly created campaigns into Content Item dropdown and links items to the selected campaign', async () => {
+    render(React.createElement(App));
+    const mountedScript = document.getElementById('orvia-agency-script');
+    if (mountedScript) {
+      new Function(mountedScript.textContent)();
+    }
+
+    // Login as CONTENT_CREATOR
+    document.querySelector('[data-f="email"]').value = 'cc@orvia.test';
+    document.querySelector('[data-f="password"]').value = 'Password123!';
+    await window.doLogin();
+
+    await waitFor(() => {
+      expect(window.S.role).toBe('cc');
+      expect(window.PLANS.some((p) => Number(p.id) === 701)).toBe(true);
+    });
+
+    // Open Brand "menna" -> Social Media Platforms (Instagram / plan 701)
+    window.S.page = 'brands';
+    window.S.brand = 'menna';
+    window.S.sub = 'platforms';
+    window.view(false);
+
+    await waitFor(() => {
+      const html = document.getElementById('view').innerHTML;
+      expect(html).toContain('Nov Plan');
+      expect(html).toContain('Existing Nov Campaign');
+    });
+
+    // 1. Add a content item to the EXISTING campaign (801)
+    window.openContentItemModal(701);
+    const campSel1 = document.querySelector('#ci-campaign');
+    expect(campSel1).toBeTruthy();
+    expect([...campSel1.options].some((o) => o.value === '801' && o.textContent.includes('Existing Nov Campaign'))).toBe(true);
+
+    document.querySelector('#ci-title').value = 'Existing Campaign Post';
+    document.querySelector('#ci-type').value = 'POST';
+    campSel1.value = '801';
+    window.onContentItemCampaignChange(701, '801');
+    // Date should auto-clamp inside 2026-11-05 .. 2026-11-25
+    expect(document.querySelector('#ci-date').value).toBe('2026-11-05');
+    await window.submitContentItemModal(701, null);
+
+    const postExisting = apiCalls.find((c) => c.method === 'POST' && c.path === '/content-items' && c.body.title === 'Existing Campaign Post');
+    expect(postExisting).toBeTruthy();
+    expect(postExisting.body.campaignId).toBe(801);
+
+    // Verify item shows under Existing Nov Campaign in planDet & campDet
+    window.openD({ t: 'plan', id: 701 });
+    await waitFor(() => {
+      const html = document.getElementById('view').innerHTML;
+      expect(html).toContain('Existing Nov Campaign');
+      expect(html).toContain('Existing Campaign Post');
+    });
+    const planObj = window.PLANS.find((p) => Number(p.id) === 701);
+    const existingCampIdx = planObj.campaigns.findIndex((c) => Number(c.id) === 801);
+    expect(existingCampIdx).toBeGreaterThanOrEqual(0);
+    window.openD({ t: 'camp', p: 701, n: existingCampIdx });
+    expect(document.getElementById('view').innerHTML).toContain('Existing Campaign Post');
+
+    // 2. Create a NEW campaign ("Winter Launch") and verify it appears in the dropdown immediately
+    window.openD({ t: 'plan', id: 701 });
+    window.newCamp(701);
+    document.querySelector('[data-f="title"]').value = 'Winter Launch';
+    document.querySelector('[data-f="objective"]').value = 'Drive holiday conversions';
+    document.querySelector('[data-f="startDate"]').value = '2026-11-10';
+    document.querySelector('[data-f="endDate"]').value = '2026-11-20';
+    window.askOk();
+
+    await waitFor(() => {
+      const postCamp = apiCalls.find((c) => c.method === 'POST' && c.path === '/campaigns');
+      expect(postCamp).toBeTruthy();
+      expect(postCamp.body).toEqual({
+        contentPlanId: 701,
+        name: 'Winter Launch',
+        objective: 'Drive holiday conversions',
+        startDate: '2026-11-10',
+        endDate: '2026-11-20',
+      });
+      expect(window.PLAT_UI.campaignsByPlanId[701].some((c) => Number(c.id) === 802 && c.name === 'Winter Launch')).toBe(true);
+    });
+
+    // Open Add Content Item modal -> new campaign must appear in #ci-campaign options
+    window.openContentItemModal(701);
+    const campSel2 = document.querySelector('#ci-campaign');
+    expect([...campSel2.options].some((o) => o.value === '802' && o.textContent.includes('Winter Launch'))).toBe(true);
+
+    document.querySelector('#ci-title').value = 'Winter Launch Reel';
+    document.querySelector('#ci-type').value = 'REEL';
+    campSel2.value = '802';
+    window.onContentItemCampaignChange(701, '802');
+    expect(document.querySelector('#ci-date').value).toBe('2026-11-10');
+    await window.submitContentItemModal(701, null);
+
+    const postNewCampItem = apiCalls.find((c) => c.method === 'POST' && c.path === '/content-items' && c.body.title === 'Winter Launch Reel');
+    expect(postNewCampItem).toBeTruthy();
+    expect(postNewCampItem.body.campaignId).toBe(802);
+
+    // Verify Winter Launch Reel appears inside Winter Launch campaign detail
+    const updatedPlan = window.PLANS.find((p) => Number(p.id) === 701);
+    const newCampIdx = updatedPlan.campaigns.findIndex((c) => Number(c.id) === 802);
+    expect(newCampIdx).toBeGreaterThanOrEqual(0);
+    window.openD({ t: 'camp', p: 701, n: newCampIdx });
+    expect(document.getElementById('view').innerHTML).toContain('Winter Launch');
+    expect(document.getElementById('view').innerHTML).toContain('Winter Launch Reel');
+
+    // 3. Clicking + Item inside a campaign (newItem with preselected campaign name) pre-selects it
+    window.newItem(701, 'Winter Launch');
+    expect(document.querySelector('#ci-campaign').value).toBe('802');
+    expect(document.querySelector('#ci-date').value).toBe('2026-11-10');
+    window.closeM();
   });
 });

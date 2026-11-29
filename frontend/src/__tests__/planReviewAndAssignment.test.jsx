@@ -358,26 +358,28 @@ describe('Content Plan Review Workflow + Direct Content Item Assignment & Team I
     expect(reviewRow).toBeTruthy();
     expect(createRow).toBeTruthy();
 
-    // Task A (Review: testttt -> assigned to manaracc) MUST show Complete Task (and never Attach link)
-    expect(reviewRow.innerHTML).toContain('Complete Task');
+    // Task A (Review: testttt -> assigned to manaracc, TODO waiting for creation submission) MUST NOT show Complete Task or Attach link
+    expect(reviewRow.innerHTML).not.toContain('Complete Task');
     expect(reviewRow.innerHTML).not.toContain('Attach link');
 
-    // Task B (Create: testttt -> assigned to manar) is visible & manageable (Details/Edit/Cancel), but MUST NOT show Complete Task or Attach link
+    // Task B (Create: testttt -> assigned to manar) is visible & manageable (Details/Edit/Cancel), and MUST NOT show Submit for review, Complete Task, or Attach link to manaracc
+    expect(createRow.innerHTML).not.toContain('Submit for review');
     expect(createRow.innerHTML).not.toContain('Complete Task');
     expect(createRow.innerHTML).not.toContain('Attach link');
     expect(createRow.innerHTML).toContain('Details');
     expect(createRow.innerHTML).toContain('Edit');
 
-    // Also verify Task Details page on Task B does NOT show Complete Task, while Task A DOES show Complete Task
-    window.tdet(5002);
-    expect(document.getElementById('view').innerHTML).toContain('Create: testttt');
-    expect(document.getElementById('view').innerHTML).not.toContain('Complete Task');
-
+    // When Creation task is submitted and Review task moves to IN_REVIEW, AM sees Approve & Request changes
+    window.findTaskById(5002).status = 'SUBMITTED';
+    window.findTaskById(5001).status = 'IN_REVIEW';
     window.tdet(5001);
     expect(document.getElementById('view').innerHTML).toContain('Review: testttt');
-    expect(document.getElementById('view').innerHTML).toContain('Complete Task');
+    expect(document.getElementById('view').innerHTML).toContain('Approve');
+    expect(document.getElementById('view').innerHTML).toContain('Request changes');
 
-    // And calling openCompleteTaskModal(5002) directly is guarded and does not open the modal
+    // And calling submitTaskModal(5002) or openCompleteTaskModal(5002) directly is guarded and does not open a modal
+    window.submitTaskModal(5002);
+    expect(document.querySelector('.ov .dlg')).toBeNull();
     window.openCompleteTaskModal(5002);
     expect(document.querySelector('.ov .dlg')).toBeNull();
   });

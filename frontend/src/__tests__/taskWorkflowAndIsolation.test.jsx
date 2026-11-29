@@ -19,6 +19,7 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
   const userAli = { id: 30, fullName: 'Ali', email: 'ali@orvia.test', isActive: true, role: { id: 4, name: 'CREATIVE' } };
   const userMona = { id: 40, fullName: 'Mona', email: 'mona@orvia.test', isActive: true, role: { id: 4, name: 'CREATIVE' } };
   const userKarim = { id: 50, fullName: 'Karim', email: 'karim@orvia.test', isActive: true, role: { id: 2, name: 'ACCOUNT_MANAGER' } };
+  const userMostafa = { id: 60, fullName: 'Mostafa', email: 'mostafa@orvia.test', isActive: true, role: { id: 5, name: 'EMPLOYEE' }, jobTitle: { id: 7, name: 'Graphic Designer' } };
 
   beforeEach(() => {
     cleanup();
@@ -252,6 +253,100 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
           }),
         };
       }
+      if (/^\/tasks\/\d+\/submit$/.test(path) && method === 'POST') {
+        const taskId = Number(path.split('/')[2]);
+        if (nextCompleteFail) {
+          const fail = nextCompleteFail;
+          nextCompleteFail = null;
+          return {
+            ok: false,
+            status: fail.status || 500,
+            json: async () => ({ success: false, message: fail.message || 'Server error' }),
+          };
+        }
+        const roleName = String(currentUser?.role?.name || '').toUpperCase();
+        const jtName = String(currentUser?.jobTitle?.name || '').toLowerCase();
+        const isCreator = roleName === 'CONTENT_CREATOR' || roleName === 'CREATOR' || (roleName === 'EMPLOYEE' && jtName === 'content creator');
+        if (roleName !== 'CREATIVE' && !isCreator) {
+          return { ok: false, status: 403, json: async () => ({ success: false, message: 'Only creative users or content creators can submit content tasks' }) };
+        }
+        const task = dbTasks.find((t) => Number(t.id) === taskId);
+        if (!task) {
+          return { ok: false, status: 404, json: async () => ({ success: false, message: 'Task not found' }) };
+        }
+        if (Number(task.assignedTo) !== Number(currentUser.id)) {
+          return { ok: false, status: 403, json: async () => ({ success: false, message: 'You can only submit tasks assigned to you' }) };
+        }
+        task.status = 'SUBMITTED';
+        task.submissionUrl = body?.submissionUrl ?? null;
+        task.submissionNotes = body?.submissionNotes ?? null;
+        const rv = dbTasks.find((t) => t.type === 'REVIEW' && Number(t.dependsOnTaskId) === taskId);
+        if (rv) rv.status = 'IN_REVIEW';
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { ...task } }) };
+      }
+      if (/^\/tasks\/\d+\/review$/.test(path) && method === 'PATCH') {
+        const taskId = Number(path.split('/')[2]);
+        const target = dbTasks.find((t) => Number(t.id) === taskId);
+        if (!target) {
+          return { ok: false, status: 404, json: async () => ({ success: false, message: 'Task not found' }) };
+        }
+        const creationTask = target.type === 'REVIEW'
+          ? dbTasks.find((t) => Number(t.id) === Number(target.dependsOnTaskId))
+          : target;
+        const reviewTask = target.type === 'REVIEW'
+          ? target
+          : dbTasks.find((t) => t.type === 'REVIEW' && Number(t.dependsOnTaskId) === Number(target.id));
+        const isApproved = body?.decision === 'COMPLETED';
+        if (creationTask) {
+          creationTask.status = body.decision;
+          creationTask.completedAt = isApproved ? '2026-11-29T02:00:00.000Z' : null;
+        }
+        if (reviewTask) {
+          reviewTask.status = body.decision;
+          reviewTask.completedAt = isApproved ? '2026-11-29T02:00:00.000Z' : null;
+          if (body?.notes !== undefined) reviewTask.description = body.notes;
+        }
+        const item = creationTask?.contentItemId ? dbItems.find((i) => Number(i.id) === Number(creationTask.contentItemId)) : null;
+        if (item && isApproved) {
+          item.clientReviewStatus = 'PENDING_CLIENT_REVIEW';
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              creationTask: creationTask ? { ...creationTask } : null,
+              reviewTask: reviewTask ? { ...reviewTask } : null,
+              ...(item ? { contentItem: { ...item } } : {}),
+            },
+          }),
+        };
+      }
+      if (/^\/tasks\/\d+\/attach$/.test(path) && method === 'PATCH') {
+        const taskId = Number(path.split('/')[2]);
+        const task = dbTasks.find((t) => Number(t.id) === taskId);
+        if (!task) {
+          return { ok: false, status: 404, json: async () => ({ success: false, message: 'Task not found' }) };
+        }
+        task.submissionUrl = body?.submissionUrl ?? null;
+        task.submissionNotes = body?.submissionNotes ?? task.submissionNotes;
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { ...task } }) };
+      }
+      if (/^\/tasks\/\d+\/status$/.test(path) && method === 'PATCH') {
+        const taskId = Number(path.split('/')[2]);
+        const task = dbTasks.find((t) => Number(t.id) === taskId);
+        if (!task) {
+          return { ok: false, status: 404, json: async () => ({ success: false, message: 'Task not found' }) };
+        }
+        task.status = body.status;
+        if (body.status === 'SUBMITTED' && (task.type === 'CONTENT_CREATION' || task.type === 'CONTENT_MODIFICATION')) {
+          const rv = dbTasks.find((t) => t.type === 'REVIEW' && Number(t.dependsOnTaskId) === taskId);
+          if (rv) rv.status = 'IN_REVIEW';
+        }
+        if (body.status === 'COMPLETED') task.completedAt = '2026-11-29T02:00:00.000Z';
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { ...task } }) };
+      }
       if (/^\/tasks\/\d+\/complete$/.test(path) && method === 'POST') {
         const taskId = Number(path.split('/')[2]);
         if (nextCompleteFail) {
@@ -309,7 +404,7 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
     await window.doLogin();
   }
 
-  it('Tests 1, 3, 4, 5, 6, 7, 10 & 11: Complete Task modal requires valid URL, blocks optimistic updates on failure, completes ONLY the target task after API success, shows Work Link & View Work, and persists across refresh', async () => {
+  it('Tests 1, 3, 4, 5, 6, 7, 10 & 11: Submit for review -> Account Manager Request Changes -> Resubmit -> Approve completes both Creation & Review tasks (plus Direct task review) with strict isolation', async () => {
     await bootAs(userAhmed);
     await waitFor(() => {
       expect(window.S.authed).toBe(true);
@@ -327,94 +422,129 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
     expect(row105).toBeTruthy();
     expect(row102).toBeNull();
 
-    // Row 101 has [Start] [Details] [Complete Task] and does NOT have Attach link
+    // Row 101 has [Start] [Submit for review] [Details] and does NOT allow direct Complete Task
     expect(row101.innerHTML).toContain('Start');
+    expect(row101.innerHTML).toContain('Submit for review');
     expect(row101.innerHTML).toContain('Details');
-    expect(row101.innerHTML).toContain('Complete Task');
-    expect(row101.innerHTML).not.toContain('Attach link');
+    expect(row101.querySelector('[data-complete-btn="101"]')).toBeNull();
 
-    // Open Complete Task modal for Task 101
-    window.openCompleteTaskModal(101);
+    // Open Submit for review modal for Task 101
+    window.submitTaskModal(101);
     const dlg = document.querySelector('.ov .dlg');
     expect(dlg).toBeTruthy();
-    expect(dlg.getAttribute('data-complete-task-id')).toBe('101');
-    expect(dlg.textContent).toContain('Complete Task');
-    expect(dlg.textContent).toContain('Work Link');
-    expect(dlg.textContent).toContain('Submit Work');
+    expect(dlg.getAttribute('data-submit-task-id')).toBe('101');
+    expect(dlg.textContent).toContain('Submit for review');
 
-    // Test 3: Empty Work Link is rejected without calling API or changing status
-    document.getElementById('ct-work-link').value = '   ';
-    const emptyRes = await window.confirmCompleteTask(101);
-    expect(emptyRes).toBe(false);
-    expect(document.getElementById('ct-modal-err').textContent).toContain('Work Link is required.');
-    expect(apiCalls.some((c) => c.path === '/tasks/101/complete')).toBe(false);
+    // Empty URL rejected without calling API
+    document.getElementById('st-url').value = '   ';
+    expect(await window.confirmSubmitTask(101)).toBe(false);
+    expect(document.getElementById('st-modal-err').textContent).toContain('Work Link is required.');
+    expect(apiCalls.some((c) => c.path === '/tasks/101/submit')).toBe(false);
     expect(window.findTaskById(101).status).toBe('TODO');
 
-    // Test 4: Invalid URL is rejected without calling API or changing status
-    document.getElementById('ct-work-link').value = 'not-a-valid-url';
-    const invalidRes = await window.confirmCompleteTask(101);
-    expect(invalidRes).toBe(false);
-    expect(document.getElementById('ct-modal-err').textContent).toContain('valid URL');
-    expect(apiCalls.some((c) => c.path === '/tasks/101/complete')).toBe(false);
-    expect(window.findTaskById(101).status).toBe('TODO');
+    // Invalid URL rejected without calling API
+    document.getElementById('st-url').value = 'not-a-valid-url';
+    expect(await window.confirmSubmitTask(101)).toBe(false);
+    expect(document.getElementById('st-modal-err').textContent).toContain('valid http:// or https://');
+    expect(apiCalls.some((c) => c.path === '/tasks/101/submit')).toBe(false);
 
-    // Test 6: Failed API submission (HTTP 500) does NOT optimistically change status or save link
+    // Failed API submission (HTTP 500) does NOT optimistically change status or save link
     nextCompleteFail = { status: 500, message: 'Database write failed' };
-    document.getElementById('ct-work-link').value = 'https://example.com/work-101';
-    const failRes = await window.confirmCompleteTask(101);
-    expect(failRes).toBe(false);
-    expect(document.getElementById('ct-modal-err').textContent).toContain('Database write failed');
+    document.getElementById('st-url').value = 'https://example.com/work-101-v1';
+    expect(await window.confirmSubmitTask(101)).toBe(false);
+    expect(document.getElementById('st-modal-err').textContent).toContain('Database write failed');
     expect(window.findTaskById(101).status).toBe('TODO');
     expect(window.findTaskById(101).workLink).toBe('');
 
-    // Test 1 & Test 5: Successful submission updates status to COMPLETED, hides Complete Task, and displays Work Link + View Work
-    document.getElementById('ct-work-link').value = 'https://example.com/work-101';
-    document.getElementById('ct-work-notes').value = 'Completed content one';
-    const okRes = await window.confirmCompleteTask(101);
-    expect(okRes).toBe(true);
+    // Successful submit calls POST /tasks/101/submit -> 101 SUBMITTED, Review 103 IN_REVIEW, 102 & 105 untouched
+    document.getElementById('st-url').value = 'https://example.com/work-101-v1';
+    document.getElementById('st-notes').value = 'Ready for AM review';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
 
-    const task101 = window.findTaskById(101);
-    const task102 = window.findTaskById(102);
-    const task105 = window.findTaskById(105);
-
-    expect(task101.status).toBe('COMPLETED');
-    expect(task101.workLink).toBe('https://example.com/work-101');
-    expect(task101.submissionUrl).toBe('https://example.com/work-101');
-
-    // Test 7 & Test 10: Completing Task 101 does NOT change Task 102 or Task 105, and Work Link does NOT leak
-    expect(task102.status).toBe('TODO');
-    expect(task102.workLink).toBe('');
-    expect(task102.submissionUrl).toBe('');
-    expect(task105.status).toBe('TODO');
-    expect(task105.workLink).toBe('');
-    expect(task105.submissionUrl).toBe('');
-
-    const updatedRow101 = document.querySelector('tr[data-task-row="101"]');
-    const updatedRow105 = document.querySelector('tr[data-task-row="105"]');
-    expect(updatedRow101.innerHTML).toContain('https://example.com/work-101');
-    expect(updatedRow101.innerHTML).toContain('View Work');
-    expect(updatedRow101.innerHTML).toContain('Completed');
-    expect(updatedRow101.querySelector('[data-complete-btn="101"]')).toBeNull();
-
-    // Task 105 row still has its own Complete Task button and NO link from Task 101
-    expect(updatedRow105.innerHTML).not.toContain('https://example.com/work-101');
-    expect(updatedRow105.querySelector('[data-complete-btn="105"]')).toBeTruthy();
-
-    // Test 11: Refresh (re-hydrating from GET /api/tasks) preserves Task 101 COMPLETED + link, while 102 & 105 stay TODO with no link
-    await window.hydrateFromBackend();
-    window.view(false);
-
-    expect(window.findTaskById(101).status).toBe('COMPLETED');
-    expect(window.findTaskById(101).workLink).toBe('https://example.com/work-101');
-    expect(window.findTaskById(101).assignedTo).toBe(10);
-
+    expect(apiCalls.some((c) => c.method === 'POST' && c.path === '/tasks/101/submit' && c.body.submissionUrl === 'https://example.com/work-101-v1')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('SUBMITTED');
+    expect(window.findTaskById(101).workLink).toBe('https://example.com/work-101-v1');
+    expect(window.findTaskById(103).status).toBe('IN_REVIEW');
     expect(window.findTaskById(102).status).toBe('TODO');
     expect(window.findTaskById(102).workLink).toBe('');
-    expect(window.findTaskById(102).assignedTo).toBe(20);
-
     expect(window.findTaskById(105).status).toBe('TODO');
     expect(window.findTaskById(105).workLink).toBe('');
-    expect(window.findTaskById(105).assignedTo).toBe(10);
+
+    // Direct Task 105 submit uses PATCH /attach + PATCH /status (SUBMITTED)
+    window.submitTaskModal(105);
+    document.getElementById('st-url').value = 'https://example.com/direct-105';
+    document.getElementById('st-notes').value = 'Direct task done';
+    expect(await window.confirmSubmitTask(105)).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/105/attach')).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/105/status' && c.body.status === 'SUBMITTED')).toBe(true);
+    expect(window.findTaskById(105).status).toBe('SUBMITTED');
+
+    // Account Manager (Sara) logs in -> sees Review task 103 in My Work with View Work, Approve, Request changes
+    window.logout();
+    await bootAs(userSara);
+    await waitFor(() => expect(window.S.role).toBe('am'));
+    window.go('tasks');
+    window.view(false);
+
+    const row103 = document.querySelector('tr[data-task-row="103"]');
+    expect(row103).toBeTruthy();
+    expect(row103.innerHTML).toContain('https://example.com/work-101-v1');
+    expect(row103.innerHTML).toContain('View Work');
+    expect(row103.innerHTML).toContain('Approve');
+    expect(row103.innerHTML).toContain('Request changes');
+
+    // Sara requests changes on Review task 103 -> calls PATCH /tasks/103/review (NEEDS_CHANGES)
+    window.reviewChangesModal(103);
+    document.getElementById('rc-notes').value = 'Please update the CTA headline';
+    expect(await window.confirmReviewChanges(103)).toBe(true);
+
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/103/review' && c.body.decision === 'NEEDS_CHANGES' && c.body.notes === 'Please update the CTA headline')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('NEEDS_CHANGES');
+    expect(window.findTaskById(103).status).toBe('NEEDS_CHANGES');
+
+    // Sara approves Direct task 105 from Team Tasks -> calls PATCH /tasks/105/status (COMPLETED)
+    window.S.tw = 'team';
+    window.view(false);
+    const teamRow105 = document.querySelector('tr[data-task-row="105"]');
+    expect(teamRow105.innerHTML).toContain('Approve');
+    expect(await window.approveTaskReview(105)).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/105/status' && c.body.status === 'COMPLETED')).toBe(true);
+    expect(window.findTaskById(105).status).toBe('COMPLETED');
+
+    // Ahmed logs back in -> sees feedback on Task 101 and resubmits v2
+    window.logout();
+    await bootAs(userAhmed);
+    await waitFor(() => expect(window.S.currentUserId).toBe(10));
+    window.go('tasks');
+    window.view(false);
+    expect(document.querySelector('tr[data-task-row="101"]').textContent).toContain('Please update the CTA headline');
+
+    window.submitTaskModal(101);
+    document.getElementById('st-url').value = 'https://example.com/work-101-v2';
+    document.getElementById('st-notes').value = 'Updated CTA headline';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
+    expect(window.findTaskById(101).status).toBe('SUBMITTED');
+    expect(window.findTaskById(103).status).toBe('IN_REVIEW');
+
+    // Sara logs in and clicks Approve -> PATCH /tasks/103/review (COMPLETED) -> BOTH 101 & 103 become COMPLETED
+    window.logout();
+    await bootAs(userSara);
+    await waitFor(() => expect(window.S.role).toBe('am'));
+    expect(await window.approveTaskReview(103)).toBe(true);
+
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/103/review' && c.body.decision === 'COMPLETED')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('COMPLETED');
+    expect(window.findTaskById(103).status).toBe('COMPLETED');
+
+    // Refresh from backend preserves COMPLETED state & work link while Task 102 stays TODO with no link
+    await window.hydrateFromBackend();
+    window.view(false);
+    expect(window.findTaskById(101).status).toBe('COMPLETED');
+    expect(window.findTaskById(101).workLink).toBe('https://example.com/work-101-v2');
+    expect(window.findTaskById(103).status).toBe('COMPLETED');
+    expect(window.findTaskById(105).status).toBe('COMPLETED');
+    expect(window.findTaskById(102).status).toBe('TODO');
+    expect(window.findTaskById(102).workLink).toBe('');
   });
 
   it('Test 2: Task not assigned to current user cannot be completed by another user or Account Manager', async () => {
@@ -484,5 +614,95 @@ describe('Task Completion Workflow (Complete Task + Work Link) & Strict Task/Ass
     expect(taskB.status).toBe('TODO');
     expect(taskB.workLink).toBe('');
     expect(taskB.submissionUrl).toBe('');
+  });
+
+  it('EMPLOYEE with Graphic Designer job title (Mostafa) can submit CONTENT_CREATION task via attach + status and AM approves it to COMPLETED', async () => {
+    dbTasks[0].assignedTo = 60;
+    dbTasks[0].assignee = userMostafa;
+
+    await bootAs(userMostafa);
+    await waitFor(() => {
+      expect(window.S.currentUserId).toBe(60);
+      expect(window.S.role).toBe('emp');
+      expect(window.S.backendRole).toBe('EMPLOYEE');
+      expect(window.S.jobTitle).toBe('Graphic Designer');
+    });
+
+    window.go('tasks');
+    window.view(false);
+    expect(document.querySelector('tr[data-task-row="101"]')?.innerHTML).toContain('Submit for review');
+
+    window.submitTaskModal(101);
+    document.getElementById('st-url').value = 'https://images.openai.com/design-101.png';
+    document.getElementById('st-notes').value = 'Graphic design attached';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
+
+    // Did not hit 403 on /submit; used /attach + /status SUBMITTED cleanly
+    expect(apiCalls.some((c) => c.path === '/tasks/101/submit')).toBe(false);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/101/attach')).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/101/status' && c.body.status === 'SUBMITTED')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('SUBMITTED');
+    expect(window.findTaskById(103).status).toBe('IN_REVIEW');
+
+    // Account Manager Sara sees the submitted design and approves -> both Creation & Review become COMPLETED
+    window.logout();
+    await bootAs(userSara);
+    await waitFor(() => expect(window.S.role).toBe('am'));
+    expect(await window.approveTaskReview(103)).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/103/review' && c.body.decision === 'COMPLETED')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('COMPLETED');
+    expect(window.findTaskById(103).status).toBe('COMPLETED');
+  });
+
+  it('Resume button on NEEDS_CHANGES task opens modal with feedback, updates Work Link & Notes via Save & Resume, and resubmits for AM approval', async () => {
+    await bootAs(userAhmed);
+    await waitFor(() => expect(window.TK.some((t) => t.id === 101)).toBe(true));
+
+    // Initial submit
+    window.submitTaskModal(101);
+    document.getElementById('st-url').value = 'https://example.com/v1';
+    document.getElementById('st-notes').value = 'Initial draft';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
+
+    // AM Sara requests changes
+    window.logout();
+    await bootAs(userSara);
+    await waitFor(() => expect(window.S.role).toBe('am'));
+    expect(await window.submitTaskReviewDecision(103, 'NEEDS_CHANGES', 'Change background color')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('NEEDS_CHANGES');
+
+    // Ahmed sees Resume button in My Work and opens Resume modal
+    window.logout();
+    await bootAs(userAhmed);
+    await waitFor(() => expect(window.findTaskById(101).status).toBe('NEEDS_CHANGES'));
+    window.go('tasks');
+    window.view(false);
+    const row101 = document.querySelector('tr[data-task-row="101"]');
+    expect(row101?.innerHTML).toContain('Resume');
+    expect(row101?.innerHTML).toContain('resumeTaskModal(101)');
+
+    expect(window.resumeTaskModal(101)).toBe(true);
+    const dlg = document.querySelector('.ov .dlg');
+    expect(dlg?.textContent).toContain('Change background color');
+    expect(document.getElementById('st-url').value).toBe('https://example.com/v1');
+    expect(document.getElementById('st-notes').value).toBe('Initial draft');
+
+    // Update link and notes and click Save & Resume
+    document.getElementById('st-url').value = 'https://example.com/v2-wip';
+    document.getElementById('st-notes').value = 'Updated background color';
+    expect(await window.saveTaskWorkUpdate(101, true)).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/101/attach' && c.body.submissionUrl === 'https://example.com/v2-wip')).toBe(true);
+    expect(apiCalls.some((c) => c.method === 'PATCH' && c.path === '/tasks/101/status' && c.body.status === 'IN_PROGRESS')).toBe(true);
+    expect(window.findTaskById(101).status).toBe('IN_PROGRESS');
+    expect(window.findTaskById(101).workLink).toBe('https://example.com/v2-wip');
+    expect(window.findTaskById(101).submissionNotes).toBe('Updated background color');
+
+    // Resubmit for review -> AM approves
+    window.submitTaskModal(101);
+    document.getElementById('st-url').value = 'https://example.com/v2-final';
+    document.getElementById('st-notes').value = 'Ready for final check';
+    expect(await window.confirmSubmitTask(101)).toBe(true);
+    expect(window.findTaskById(101).status).toBe('SUBMITTED');
+    expect(window.findTaskById(103).status).toBe('IN_REVIEW');
   });
 });

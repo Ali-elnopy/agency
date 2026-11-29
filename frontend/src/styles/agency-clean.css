@@ -200,6 +200,12 @@ a.lk:focus-visible{outline:2px solid #6B5FC7;outline-offset:2px;border-radius:4p
 .plat-plan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .plat-items-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 10px;font-size:14px}
 .plat-assign-summary{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35;white-space:nowrap}
+.tasks-table th,.tasks-table td{padding:12px 10px}
+.tasks-table td:first-child{min-width:170px;max-width:250px;word-break:break-word}
+.tasks-table .tag,.tasks-table .pill,.tasks-table .mono{white-space:nowrap}
+.tasks-table .ctx-path{display:inline-block;max-width:230px;line-height:1.4;word-break:break-word}
+.tasks-table .ra{flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.tasks-table .btn.sm{height:28px;padding:0 10px;font-size:12px}
 .note.er{background:var(--eb);color:var(--et)}
 @media(max-width:860px){.g2{grid-template-columns:1fr!important}.search{min-width:0;max-width:none}}
 @media(max-width:600px){.ov{padding:12px}.dlg{padding:20px 16px}.ft{flex-wrap:wrap}.bh{padding:16px;align-items:flex-start}.bh>div:nth-child(2){flex:1 1 160px!important;min-width:0!important;word-break:break-word}.bh>div:nth-child(3){width:100%}.obh{flex-direction:column;align-items:stretch;gap:10px}.obh>div{text-align:left!important;max-width:100%}.obh .pbar{width:100%!important;max-width:100%}.cards{grid-template-columns:1fr}}
