@@ -27,8 +27,8 @@ const PERM=Object.keys(S.p);
 const N={dashboard:['Dashboard','grid'],brands:['Brands','box'],briefs:['Brand Briefs','doc'],campaigns:['Campaigns','flag'],plans:['Content Plans','cal'],items:['Content Items','layers'],tasks:['Tasks','check'],platform:['Platform Accounts','link'],teams:['Teams','users'],users:['Users','user'],files:['Files','file'],strategies:['Strategies','bolt'],notifications:['Notifications','bell'],meta:['Meta Settings','gear'],onboarding:['Onboarding','clip'],brief:['Brand Brief','doc'],strategy:['Strategy','bolt'],account:['Profile & Password','lock']};
 const NAV={admin:['dashboard','brands','tasks','teams','users','account'],am:['dashboard','brands','tasks','teams','account'],cc:['brands','tasks','account'],emp:['tasks','account'],client:['onboarding','brief','strategy','plans','notifications','brands','account']};
 const has=_c=>S.role!=='client';
-const locked=k=>(S.role==='admin'&&k==='briefs')||(S.role==='cc'&&['briefs','platform'].includes(k))||(S.role==='am'&&k==='platform')||S.role==='client';
-const can=k=>{if(D[k].ro||S.role==='client'||S.role==='emp'||locked(k))return false;if(S.role==='admin')return true;return S.role==='am'?['briefs','files','brands'].includes(k):['files'].includes(k)};
+const locked=k=>(S.role==='admin'&&k==='briefs')||(S.role==='cc'&&['briefs','platform'].includes(k))||S.role==='client';
+const can=k=>{if(D[k].ro||S.role==='client'||S.role==='emp'||locked(k))return false;if(S.role==='admin')return true;return S.role==='am'?['briefs','files','brands','platform'].includes(k):['files'].includes(k)};
 const BR=['Lumen Skincare','Nord Coffee','Atlas Fitness','Kiwa Kids','Bloom Florals','Sahara Travel','Pixel Pulse'];
 const ST=['DRAFT','REVIEW','APPROVED','PUBLISHED'],PR=['LOW','MEDIUM','HIGH'],TS=['TODO','IN_PROGRESS','DONE'];
 const D={
@@ -527,13 +527,29 @@ function head(E,w,k){const a=[];if(w&&!E.noCreate)a.push(`<button class="btn p" 
  if(E.upload)a.push(`<button class="btn" disabled title="Not available in the backend yet">Upload strategy</button>`);
  const lk=locked(k)&&!E.ro;
  return `<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>${esc(E.t)}</h1><p>${esc(E.d)}</p></div><div style="display:flex;gap:8px">${a.join('')}</div></div>${briefWaitNote}${lk?`<div class="note wn"><b>🔒</b><span>View-only for your role. You can open and read these records, but not create, edit, delete or change them.</span></div>`:''}${E.note?`<div class="note"><b>ⓘ</b><span>${esc(E.note)}</span></div>`:''}`}
-let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();let rows=E.rows.map((r,i)=>({r,i})).filter(({r})=>S.role==='client'?(r.brandId?briefMatchesBrand(r,curClientBrand()):(r.name?r.name===curClientBrand():true)):(!S.brand||!r.brandId||(k==='briefs'?briefMatchesBrand(r,S.brand):r.brandId===S.brand))).filter(({r})=>k!=='brands'||S.role!=='client'||r.name===curClientBrand()).filter(({r})=>k!=='notifications'||S.role!=='client'||(r.title.includes(curClientBrand())&&!r.internal)).filter(({r})=>{if(!q)return true;const txt=Object.entries(r).filter(([a])=>a!=='_id'&&a!=='password'&&a!=='sourceSnapshot'&&a!=='brandServerId').map(([a,v])=>a==='isActive'?(v?'active':'inactive'):typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'')).join(' ').toLowerCase();return txt.includes(q)});
+function canSeeBrandFilters(){return S.role==='admin'}
+function isBrandVisibleToCurrentRole(r){
+ if(!r)return false;
+ if(S.role==='client')return r.name===curClientBrand();
+ if(S.role==='am'){
+  if(S.currentUserId!=null&&r.accountManagerServerId!=null){
+   return Number(r.accountManagerServerId)===Number(S.currentUserId);
+  }
+  const myName=String(MEN.am||'').trim().toLowerCase();
+  if(myName&&r.accountManagerId){
+   return String(r.accountManagerId).trim().toLowerCase()===myName;
+  }
+  return false;
+ }
+ return true;
+}
+let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();let rows=E.rows.map((r,i)=>({r,i})).filter(({r})=>S.role==='client'?(r.brandId?briefMatchesBrand(r,curClientBrand()):(r.name?r.name===curClientBrand():true)):(!S.brand||!r.brandId||(k==='briefs'?briefMatchesBrand(r,S.brand):r.brandId===S.brand))).filter(({r})=>k!=='brands'||isBrandVisibleToCurrentRole(r)).filter(({r})=>k!=='notifications'||S.role!=='client'||(r.title.includes(curClientBrand())&&!r.internal)).filter(({r})=>{if(!q)return true;const txt=Object.entries(r).filter(([a])=>a!=='_id'&&a!=='password'&&a!=='sourceSnapshot'&&a!=='brandServerId'&&a!=='accountManagerServerId').map(([a,v])=>a==='isActive'?(v?'active':'inactive'):typeof v==='object'&&v!==null?JSON.stringify(v):String(v??'')).join(' ').toLowerCase();return txt.includes(q)});
  if(k==='briefs'&&S.role==='cc'&&getApiToken()&&!S.offlineMode){
   const approvedOnly=rows.filter(({r})=>r.status==='APPROVED');
   if(approvedOnly.length||rows.every(({r})=>r.status!=='APPROVED'))rows=approvedOnly;
  }
  if(k==='notifications'&&S.nf==='unread')rows=rows.filter(({r})=>!r.isRead);
- if(k==='brands'){
+ if(k==='brands'&&canSeeBrandFilters()){
   const bs=S.bf||'all',bt=S.btf||'all';
   if(bs!=='all')rows=rows.filter(({r})=>r.status===bs);
   if(bt!=='all')rows=rows.filter(({r})=>r.teamId===bt);
@@ -542,7 +558,7 @@ let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();
  if(k==='briefs'&&S.brand&&typeof ensureBrandOnboardingLoaded==='function'){
   ensureBrandOnboardingLoaded(S.brand);
  }
- if(k==='brands'){
+ if(k==='brands'&&canSeeBrandFilters()){
   const bs=S.bf||'all',bt=S.btf||'all';
   h+=`<div class="tb2" style="margin:0 0 16px"><select aria-label="Filter brands by status" onchange="S.bf=this.value;view(false)"><option value="all" ${bs==='all'?'selected':''}>All statuses</option>${['ACTIVE','ONBOARDING','ARCHIVED'].map(x=>`<option value="${x}" ${bs===x?'selected':''}>${lab(x)}</option>`).join('')}</select><select aria-label="Filter brands by team" onchange="S.btf=this.value;view(false)"><option value="all" ${bt==='all'?'selected':''}>All teams</option>${T.map(x=>`<option value="${esc(x)}" ${bt===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`;
  }
@@ -1352,8 +1368,8 @@ const obRec=typeof getBrandOnboarding==='function'?getBrandOnboarding(b.name):nu
 const obDoneCount=obRec?.done?.length||0;
 const obSubmitted=Boolean(obRec?.submitted)||D.briefs.rows.some(br=>br.brandId===b.name&&['GENERATED','READY','APPROVED'].includes(br.status));
 const obBadge=obSubmitted?`<span class="pill ok">Onboarding: Submitted</span>`:`<span class="pill wn">Onboarding: ${obDoneCount} of 7 sections</span>`;
-const linkedPlats=D.platform.rows.map((r,pi)=>({r,pi})).filter(({r})=>r.brandId===b.name);
-const linkedPlatsCard=`<div class="card" style="margin-top:20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><h2 style="margin:0">Linked platform accounts (${linkedPlats.length})</h2><button class="btn sm t" onclick="S.sub='platforms';S.q='';view(false)">Manage platforms →</button></div>${linkedPlats.length?`<div class="tw"><table><thead><tr><th scope="col">Account</th><th scope="col">Platform</th><th scope="col">Content plans</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${linkedPlats.map(({r,pi})=>{const pcnt=PLANS.filter(p=>p.brand===b.name&&p.platform===r.accountName).length;return `<tr><td><a class="lk" onclick="act('platform',${pi},'view')">${esc(r.accountName)}</a></td><td><span class="tag">${esc(r.platform)}</span></td><td>${pcnt} plan${pcnt===1?'':'s'}</td><td>${pill(r.isActive)}</td><td><button class="btn sm t" onclick="act('platform',${pi},'view')">Open account</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No linked platform accounts yet.</p>'}</div>`;
+const linkedPlats=D.platform.rows.map((r,pi)=>({r,pi})).filter(({r})=>b._id&&r.brandServerId?Number(r.brandServerId)===Number(b._id):r.brandId===b.name);
+const linkedPlatsCard=`<div class="card" style="margin-top:20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><h2 style="margin:0">Linked platform accounts (${linkedPlats.length})</h2><button class="btn sm t" onclick="S.sub='platforms';S.q='';view(false)">Manage platforms →</button></div>${linkedPlats.length?`<div class="tw"><table><thead><tr><th scope="col">Account</th><th scope="col">Platform</th><th scope="col">Content plans</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${linkedPlats.map(({r,pi})=>{const pcnt=PLANS.filter(p=>(r._id&&p.platformAccountId)?Number(p.platformAccountId)===Number(r._id):(p.brand===b.name&&p.platform===r.accountName)).length;const openJs=r._id?`PLAT_UI.selectedAccountId=${Number(r._id)};S.sub='platforms';S.q='';view(false)`:`act('platform',${pi},'view')`;return `<tr><td><a class="lk" onclick="${openJs}">${esc(r.accountName)}</a></td><td><span class="tag">${esc(r.platform)}</span></td><td>${pcnt} plan${pcnt===1?'':'s'}</td><td>${pill(r.isActive)}</td><td><button class="btn sm t" onclick="${openJs}">Open platform</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No linked platform accounts yet.</p>'}</div>`;
 return `${bk("S.brand=null;S.sub=null;view(false)",b.name,'Brands',[['Brands',"S.brand=null;S.sub=null;view(false)"]])}
 <div class="bh"><div class="lg">${esc(b.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="flex:1;min-width:220px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="font-size:26px">${esc(b.name)}</h1>${pill(b.status)}${own?obBadge:''}</div><div class="mute" style="font-size:13px">${esc(b.industry)} · ${esc(b.teamId)} · Account manager: ${esc(b.accountManagerId)}<br>${np?np+' social platform'+(np===1?'':'s')+' connected.':'No social platforms yet.'}${own&&obRec?.cat?` · Intake: ${esc(obRec.cat)}${obRec.act?' / '+esc(obRec.act):''}`:''}</div></div>
 ${own?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" style="border-radius:99px;border-color:var(--ink)" onclick="act('brands',${i},'edit')">Edit Brand</button><button class="btn sm" style="border-radius:99px;border-color:var(--ink)" onclick="arch(${i})">Archive Brand</button><button class="btn sm" style="border-radius:99px;color:#B5391B;border-color:#E9A494" onclick="delB(${i})">Delete Brand</button></div>`:''}</div>
@@ -1907,7 +1923,28 @@ Object.defineProperty(N,'tasks',{get:()=>[S.role==='cc'||S.role==='emp'?'My Work
 PL.ok.push('COMPLETED');PL.er.push('NEEDS_CHANGES','URGENT');PL.wn.push('IN_REVIEW');PL.lc.push('CANCELLED');
 S.tw='team';S.tv='rows';S.ts='all';
 const C1=['Instagram','Nov plan','Winter Glow','Serum routine reel'],C2=['Instagram','Nov plan','Winter Glow','Gift-set carousel'];
-const mk=(id,title,kind,status,priority,assignee,by,brand,ctx,planned,eff,desc,after)=>({id,title,kind,status,priority,assignee,by,brand,ctx,planned,eff,desc,after});
+const mk=(id,title,kind,status,priority,assignee,by,brand,ctx,planned,eff,desc,after)=>({
+ id:Number(id),
+ _id:Number(id),
+ title,
+ kind,
+ status,
+ priority,
+ assignee,
+ assignedTo:null,
+ assigneeId:null,
+ by,
+ brand,
+ ctx:Array.isArray(ctx)?[...ctx]:[],
+ planned,
+ eff,
+ desc,
+ after:after!=null?Number(after):undefined,
+ contentItemId:null,
+ submissionUrl:'',
+ workLink:'',
+ submissionNotes:'',
+});
 const TK=[mk(1,'Design serum reel cover','CREATION','IN_PROGRESS','HIGH','Lina Aziz','Omar Haddad','Lumen Skincare',C1,'2026-11-17','2026-11-17','Cover and first frame for the serum reel.'),
 mk(2,'Review: Serum routine reel','REVIEW','TODO','HIGH','Omar Haddad','Omar Haddad','Lumen Skincare',C1,'2026-11-18','2026-11-19','Starts when the creator submits.',1),
 mk(3,'Write captions','CREATION','NEEDS_CHANGES','MEDIUM','Karim Fouad','Omar Haddad','Lumen Skincare',C2,'2026-11-19','2026-11-19','Reviewer asked for a warmer tone.'),
@@ -2633,7 +2670,8 @@ async function confirmCompleteTask(id,directWorkLink,directNotes){
  return true;
 }
 function attachTaskModal(id){
- const t=TK.find(x=>x.id===id);if(!t)return;
+ const t=findTaskById(id);if(!t)return;
+ if(!isTaskAssignee(t))return toast('Only the assigned task owner can attach work links to this task.');
  modal(`<div class="dlg"><h2>Attach work files link</h2><p class="mute" style="margin:0 0 16px">Paste a link to a file hosted outside the system (Google Drive, Figma, Dropbox…) for “${esc(t.title)}”. Nothing gets uploaded — only the link is saved.</p>
   <div class="pg">
    <div class="fl" style="grid-column:1/-1"><label>File link <em style="color:var(--et);font-style:normal">*</em></label><input id="at-url" type="url" value="${esc(t.submissionUrl||'')}" placeholder="https://drive.google.com/…"></div>
@@ -2644,21 +2682,25 @@ function attachTaskModal(id){
 }
 async function confirmAttachTask(id){
  const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
- const t=TK.find(x=>x.id===id);if(!t)return;
+ const t=findTaskById(id);if(!t)return;
+ if(!isTaskAssignee(t))return toast('Only the assigned task owner can attach work links to this task.');
  const url=($('#at-url')?.value||'').trim();
  const notes=($('#at-notes')?.value||'').trim();
- if(!url||!safeUrl(url))return toast('Enter a valid http:// or https:// link.');
+ if(!url||!isValidWorkUrl(url))return toast('Enter a valid http:// or https:// link.');
  dlg._submitted=true;
- if(t._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+ const targetId=Number(t._id||t.id);
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
-   await apiCall('/tasks/'+t._id+'/attach',{method:'PATCH',body:{submissionUrl:url,submissionNotes:notes||null}});
+   await apiCall('/tasks/'+targetId+'/attach',{method:'PATCH',body:{submissionUrl:url,submissionNotes:notes||null}});
   }catch(err){
    dlg._submitted=false;
    return toast(err?.message||'Could not save the link');
   }
  }
+ t.workLink=url;
  t.submissionUrl=url;
  t.submissionNotes=notes;
+ syncSingleTaskCache(t);
  closeM();
  toast('Link saved to the task');
  view(false);
@@ -2699,12 +2741,16 @@ let tdet=function(id){const t=findTaskById(id),w=t?.after&&findTaskById(t.after)
  const wl=getTaskWorkLink(t);
  modal(`<div class="dlg"><h2>${esc(t.title)}</h2><div style="margin:8px 0">${pill(t.status)} ${pill(t.priority)} <span class="tag">${esc(TY[t.kind]||t.kind)}</span></div><dl class="kv"><dt>Context</dt><dd>${ctxPathHtml(t,true)}</dd><dt>Required action</dt><dd><b>${esc(taskReqAction(t))}</b></dd><dt>Description</dt><dd>${esc(t.desc)||'—'}</dd><dt>Assigned to</dt><dd>${esc(t.assignee)}</dd><dt>Created by</dt><dd>${esc(t.by)}</dd><dt>Planned deadline</dt><dd>${esc(t.planned)}</dd><dt>Effective deadline</dt><dd>${dl(t)}</dd><dt>Waiting on</dt><dd>${w?esc(w.title)+' · '+esc(lab(w.status)):'Nothing'}</dd>${wl&&safeUrl(wl)?`<dt>Work Link</dt><dd><a class="lk" href="${esc(safeUrl(wl))}" target="_blank" rel="noopener noreferrer">${esc(wl)}</a>${t.submissionNotes?`<div class="mute" style="font-size:12px;margin-top:4px">${esc(t.submissionNotes)}</div>`:''}</dd>`:''}</dl><div class="ft"><button class="btn" onclick="closeM()">Close</button>${abtn(t)}${tbtn(t)}${completeTaskBtn(t)}</div></div>`)};
 function editTask(id){
- const t=TK.find(x=>x.id===id);if(!t)return;
- const staff=[...new Set([...EMP,MEN.am,...D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName)])];
- modal(`<div class="dlg"><h2>Edit / Re-assign task</h2><p class="mute" style="margin:0 0 16px">Update owner, priority, or deadline for this task.</p>
+ const t=findTaskById(id);if(!t)return;
+ const brandMembers=(t.brand&&t.brand!=='—')?getBrandTeamMembers(t.brand):[];
+ const staff=brandMembers.length
+  ?brandMembers.map(m=>({id:m.id,fullName:m.fullName}))
+  :[...new Set([...EMP,MEN.am,...D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName)])].map(name=>({id:API_CACHE.usersByName[name]||null,fullName:name}));
+ modal(`<div class="dlg" data-edit-task-id="${t.id}"><h2>Edit / Re-assign task</h2><p class="mute" style="margin:0 0 16px">Update owner, priority, or deadline for this task.</p>
+  <div id="et-modal-err" class="note er" role="alert" style="display:none;margin-bottom:12px"></div>
   <div class="pg">
    <div class="fl" style="grid-column:1/-1"><label>Title *</label><input id="et-title" value="${esc(t.title)}"></div>
-   <div class="fl"><label>Assigned to *</label><select id="et-assignee">${staff.map(u=>`<option value="${esc(u)}" ${u===t.assignee?'selected':''}>${esc(u)}</option>`).join('')}</select></div>
+   <div class="fl"><label>Assigned to *</label><select id="et-assignee">${staff.map(u=>{const sel=(t.assignedTo&&u.id&&Number(t.assignedTo)===Number(u.id))||u.fullName===t.assignee;return `<option value="${esc(u.fullName)}" data-user-id="${u.id||''}" ${sel?'selected':''}>${esc(u.fullName)}</option>`}).join('')}</select></div>
    <div class="fl"><label>Priority</label><select id="et-priority">${['LOW','MEDIUM','HIGH','URGENT'].map(p=>`<option value="${p}" ${p===t.priority?'selected':''}>${p}</option>`).join('')}</select></div>
    <div class="fl"><label>Planned deadline *</label><input id="et-deadline" type="date" value="${esc(t.planned||'')}"></div>
    <div class="fl" style="grid-column:1/-1"><label>Description</label><textarea id="et-desc">${esc(t.desc||'')}</textarea></div>
@@ -2712,13 +2758,52 @@ function editTask(id){
   <div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="saveEditTask(${t.id})">Save changes</button></div>
  </div>`);
 }
+async function assignTask(id,newAssigneeIdOrName){
+ const t=findTaskById(id);
+ if(!t)return false;
+ const targetId=Number(t._id||t.id);
+ let resolvedId=null;
+ let resolvedName='';
+ const numVal=Number(newAssigneeIdOrName);
+ if(Number.isSafeInteger(numVal)&&numVal>0){
+  resolvedId=numVal;
+  resolvedName=API_CACHE.usersById?.[numVal]||API_CACHE.usersByIdObj?.[numVal]?.fullName||('User #'+numVal);
+ }else{
+  resolvedName=String(newAssigneeIdOrName||'').trim();
+  resolvedId=Number(API_CACHE.usersByName?.[resolvedName]||0)||null;
+ }
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  const body={};
+  if(resolvedId)body.assignedTo=resolvedId;
+  try{
+   apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}`,{method:'PATCH',body});
+  }catch(err){
+   toast(err?.message||'Could not assign task');
+   return false;
+  }
+ }
+ const targetTask=findTaskById(targetId);
+ if(!targetTask)return false;
+ const finalId=Number(apiRes?.assignedTo||apiRes?.assignee?.id||resolvedId||0)||null;
+ const finalName=apiRes?.assignee?.fullName||resolvedName||(finalId?API_CACHE.usersById?.[finalId]:'')||targetTask.assignee;
+ targetTask.assignedTo=finalId;
+ targetTask.assigneeId=finalId;
+ targetTask.assignee=finalName;
+ syncSingleTaskCache(targetTask);
+ view(false);
+ return true;
+}
 async function saveEditTask(id){
  const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
  clearDlgErrs(dlg);
- const t=TK.find(x=>x.id===id);if(!t)return;
- const titleEl=$('#et-title'),dlEl=$('#et-deadline');
+ const t=findTaskById(id);if(!t)return;
+ const titleEl=$('#et-title'),dlEl=$('#et-deadline'),selEl=$('#et-assignee');
  const title=(titleEl?.value||'').trim();
- const assignee=$('#et-assignee')?.value||t.assignee;
+ const assignee=selEl?.value||t.assignee;
+ const selectedOpt=selEl?.selectedOptions?.[0];
+ const optUid=Number(selectedOpt?.getAttribute('data-user-id')||0)||null;
+ const assigneeId=optUid||Number(API_CACHE.usersByName[assignee]||0)||null;
  const priority=$('#et-priority')?.value||t.priority;
  const planned=(dlEl?.value||'').trim();
  const desc=($('#et-desc')?.value||'').trim();
@@ -2727,29 +2812,42 @@ async function saveEditTask(id){
  if(!planned){setDlgErr(dlg,dlEl,'Planned deadline is required.');bad=true}
  if(bad)return;
  dlg._submitted=true;
- const prev={title:t.title,assignee:t.assignee,priority:t.priority,planned:t.planned,eff:t.eff,desc:t.desc};
- t.title=title;t.assignee=assignee;t.priority=priority;t.planned=planned;t.eff=planned;t.desc=desc;
- closeM();
- if(t._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+ const targetId=Number(t._id||t.id);
+ let apiRes=null;
+ if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   const body={title,priority,plannedDeadline:planned,description:desc||null};
-  const assigneeId=API_CACHE.usersByName[assignee];
   if(assigneeId)body.assignedTo=assigneeId;
   try{
-   await apiCall('/tasks/'+t._id,{method:'PATCH',body});
+   apiRes=await apiCall('/tasks/'+targetId,{method:'PATCH',body});
   }catch(err){
-   Object.assign(t,prev);
+   dlg._submitted=false;
+   if(typeof showModalBannerError==='function')showModalBannerError('et-modal-err',err?.message||'Could not update task');
    toast(err?.message||'Could not update task');
-   return view(false);
+   return;
   }
  }
+ const targetTask=findTaskById(targetId);
+ if(!targetTask)return;
+ const finalUid=Number(apiRes?.assignedTo||apiRes?.assignee?.id||assigneeId||targetTask.assignedTo||0)||null;
+ const finalName=apiRes?.assignee?.fullName||assignee;
+ targetTask.title=title;
+ targetTask.assignee=finalName;
+ targetTask.assignedTo=finalUid;
+ targetTask.assigneeId=finalUid;
+ targetTask.priority=priority;
+ targetTask.planned=planned;
+ targetTask.eff=planned;
+ targetTask.desc=desc;
+ syncSingleTaskCache(targetTask);
+ closeM();
  toast('Task updated');
- note('Task updated: “'+title+'” ('+priority+' · due '+planned+')',t.brand,true,[rl(assignee),'am','admin'].filter(Boolean),{k:'tasks'});
+ note('Task updated: “'+title+'” ('+priority+' · due '+planned+')',targetTask.brand,true,[rl(finalName),'am','admin'].filter(Boolean),{k:'tasks'});
  view(false);
 }
 const isDueSoon=t=>{if(DONE4.includes(t.status)||!t.eff||t.eff<TODAY)return false;const d0=new Date(TODAY+'T00:00:00Z'),d1=new Date(t.eff+'T00:00:00Z');const diff=(d1-d0)/86400000;return diff>=0&&diff<=3};
 tasksPage=function(){const R=S.role,me=MEN[R],mgr=R==='admin'||R==='am',team=mgr&&S.tw==='team',q=S.q.toLowerCase(),
  tp=S.tp||'all',tkf=S.tk||'all',tdf=S.td||'all',
- base=TK.filter(t=>team?(R==='admin'||t.by===me||t.assignee===me):t.assignee===me),n=f=>base.filter(f).length,
+ base=TK.filter(t=>team?(R==='admin'||isLiveApi()||t.by===me||isTaskAssignee(t)):isTaskAssignee(t)),n=f=>base.filter(f).length,
  matchDeadline=t=>{if(tdf==='all')return true;if(tdf==='overdue')return isOd(t);if(tdf==='due_soon')return isDueSoon(t);if(tdf==='upcoming')return !DONE4.includes(t.status)&&t.eff>=TODAY;return true},
  L=base.filter(t=>(S.ts==='all'||t.status===S.ts)&&(tp==='all'||t.priority===tp)&&(tkf==='all'||t.kind===tkf)&&matchDeadline(t)&&[t.title,t.brand,t.assignee,...(t.ctx||[])].join(' ').toLowerCase().includes(q)),
  st=[['Total tasks',base.length],['Overdue',n(isOd),1],['Due soon',n(isDueSoon)],['In progress',n(t=>t.status==='IN_PROGRESS')],['Completed',n(t=>t.status==='COMPLETED')]],
@@ -2858,33 +2956,37 @@ function rowDet(k,i){const E=D[k],r=E.rows[i];if(!r)return null;const w=can(k),d
  const bt=`<div style="display:flex;gap:8px;flex-wrap:wrap">${ac.map(a=>`<button class="btn" onclick="act('${k}',${i},'${a[1]}')">${esc(a[0])}</button>`).join('')}${w?`<button class="btn" onclick="act('${k}',${i},'edit')">Edit</button>`:''}${del?`<button class="btn dg" onclick="act('${k}',${i},'del')">Delete</button>`:''}</div>`;
  return dp(esc(r.name||r.title||r.fullName||r.accountName||r.fileName||r.key||r[E.cols[0][0]]),`<span class="tag lc">${esc(E.n)}</span>`+(r.status!==undefined?pill(r.status):''),kvh(ent),ex,bt)}
 function campDet(pid,n){const p=PLANS.find(x=>x.id===pid),c=p&&p.campaigns[n];if(!c)return null;const tf=S.itf||'all',l=p.items.filter(i=>i.campaign===c.name&&(tf==='all'||i.type===tf)).map(i=>[i,p]);
- const cc=S.role==='cc',s=sg(p.brand),ok=s.st==='forwarded'&&s.out==='approved';
+ const cc=canManageItems();
  const dates=c.startDate||c.endDate?`${c.startDate||'—'} → ${c.endDate||'—'}`:'—';
  const typeBar=`<div class="seg" role="group" aria-label="Filter by type" style="width:max-content;margin:0 0 12px">${['all','POST','REEL','STORY'].map(x=>`<button class="${tf===x?'on':''}" onclick="S.itf='${x}';view(false)">${x==='all'?'All types':x}</button>`).join('')}</div>`;
- const acts=cc&&ok?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="newItem(${p.id},decodeURIComponent('${encodeURIComponent(c.name)}'))">+ Content item</button><button class="btn" onclick="editCamp(${p.id},${n})">Edit campaign</button><button class="btn dg" onclick="delCamp(${p.id},${n})">Delete campaign</button></div>`:'';
+ const acts=cc?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="newItem(${p.id},decodeURIComponent('${encodeURIComponent(c.name)}'))">+ Content item</button><button class="btn" onclick="editCamp(${p.id},${n})">Edit campaign</button><button class="btn dg" onclick="delCamp(${p.id},${n})">Delete campaign</button></div>`:'';
  return dp(esc(c.name),'<span class="tag lc">Campaign</span>',kvh([['Dates',esc(dates)],['Objective',esc(c.objective)||'—'],['Brand',esc(p.brand)],['Content plan',esc(p.title)],['Content items',l.length]]),`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">Content items</h2>${typeBar}${itTable(l)}</div>`,acts)}
-let taskDet=function(id){const t=TK.find(x=>x.id===id);if(!t)return null;const w=t.after&&TK.find(x=>x.id===t.after);
- const subLink=t.submissionUrl&&safeUrl(t.submissionUrl)?`<a class="lk" href="${esc(safeUrl(t.submissionUrl))}" target="_blank" rel="noopener noreferrer">${esc(t.submissionUrl)}</a>`:'—';
+let taskDet=function(id){const t=findTaskById(id);if(!t)return null;const w=t.after&&findTaskById(t.after);
+ const wl=t.workLink||t.submissionUrl||'';
+ const subLink=wl&&safeUrl(wl)?`<a class="lk" href="${esc(safeUrl(wl))}" target="_blank" rel="noopener noreferrer">${esc(wl)}</a>`:'—';
  const rows=[['Context',ctxPathHtml(t,true)],['Required action',`<b>${esc(taskReqAction(t))}</b>`],['Description',esc(t.desc)||'—'],['Assigned to',esc(t.assignee)],['Created by',esc(t.by)],['Planned deadline',esc(t.planned)],['Effective deadline',dl(t)],['Waiting on',w?esc(w.title)+' · '+esc(lab(w.status)):'Nothing']];
  if(t.completedAt)rows.push(['Completed at',`<span class="mono">${esc(t.completedAt)}</span>`]);
  if(t.reviewFeedback)rows.push(['Reviewer feedback',`<span style="color:var(--et);font-weight:600">${esc(t.reviewFeedback)}</span>`]);
- if(t.submissionUrl)rows.push(['Submission URL',subLink]);
+ if(wl)rows.push(['Work Link',subLink]);
  if(t.submissionNotes)rows.push(['Submission notes',esc(t.submissionNotes)]);
- return dp(esc(t.title),pill(t.status)+pill(t.priority)+`<span class="tag">${esc(TY[t.kind]||t.kind)}</span>`,kvh(rows),taskAuditHtml(t),`<div style="display:flex;gap:8px;flex-wrap:wrap">${tbtn(t)}</div>`)};
+ return dp(esc(t.title),pill(t.status)+pill(t.priority)+`<span class="tag">${esc(TY[t.kind]||t.kind)}</span>`,kvh(rows),taskAuditHtml(t),`<div style="display:flex;gap:8px;flex-wrap:wrap">${tbtn(t)}${completeTaskBtn(t)}</div>`)};
 function planDet(pid){
  const p=pl(pid);if(!p)return null;
- const R=S.role,cc=R==='cc',s=sg(p.brand),ok=s.st==='forwarded'&&s.out==='approved',tf=S.itf||'all';
+ const cc=canManageItems(),tf=S.itf||'all';
  const moNum=planMonthNum(p),yrNum=planYear(p),moLbl=`${PLAN_MONTHS[moNum-1]||p.month||'—'} (${moNum})`;
  const typeBar=`<div class="seg" role="group" aria-label="Filter by type" style="width:max-content;margin:16px 0 0">${['all','POST','REEL','STORY'].map(x=>`<button class="${tf===x?'on':''}" onclick="S.itf='${x}';view(false)">${x==='all'?'All types':x}</button>`).join('')}</div>`;
  const campCards=p.campaigns.length?p.campaigns.map((c,ci)=>{
   const items=p.items.filter(i=>i.campaign===c.name&&(tf==='all'||i.type===tf)).map(i=>[i,p]);
   const dates=c.startDate||c.endDate?`${c.startDate||'—'} → ${c.endDate||'—'}`:'No dates set';
-  return `<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><div><h2 style="margin:0"><a class="lk" onclick="openD({t:'camp',p:${p.id},n:${ci}})">${esc(c.name)}</a></h2><div class="mute mono" style="font-size:12px;margin-top:4px">Dates: ${esc(dates)}</div>${c.objective?`<p class="mute" style="margin:4px 0 0">Objective: ${esc(c.objective)}</p>`:''}</div><div style="display:flex;gap:8px;align-items:center"><span class="tag lc">${items.length} item${items.length===1?'':'s'}</span>${cc&&ok?`<button class="btn sm p" onclick="newItem(${p.id},decodeURIComponent('${encodeURIComponent(c.name)}'))">+ Item</button>`:''}</div></div>${itTable(items)}</div>`;
+  return `<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><div><h2 style="margin:0"><a class="lk" onclick="openD({t:'camp',p:${p.id},n:${ci}})">${esc(c.name)}</a></h2><div class="mute mono" style="font-size:12px;margin-top:4px">Dates: ${esc(dates)}</div>${c.objective?`<p class="mute" style="margin:4px 0 0">Objective: ${esc(c.objective)}</p>`:''}</div><div style="display:flex;gap:8px;align-items:center"><span class="tag lc">${items.length} item${items.length===1?'':'s'}</span>${cc?`<button class="btn sm p" onclick="newItem(${p.id},decodeURIComponent('${encodeURIComponent(c.name)}'))">+ Item</button>`:''}</div></div>${itTable(items)}</div>`;
  }).join(''):`<div class="card empty" style="margin-top:16px"><span class="chip">${ic('cal')}</span><h2>No campaigns yet</h2><p class="mute">There are no campaigns in this monthly plan yet.</p></div>`;
  const unassigned=p.items.filter(i=>(!i.campaign||i.campaign==='—'||!p.campaigns.some(c=>c.name===i.campaign))&&(tf==='all'||i.type===tf)).map(i=>[i,p]);
  const unassignedCard=`<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px"><h2 style="margin:0">Unassigned to a campaign</h2><span class="tag">${unassigned.length} item${unassigned.length===1?'':'s'}</span></div>${itTable(unassigned)}</div>`;
- const acts=cc&&ok?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="newCamp(${p.id})">+ Campaign</button><button class="btn p" onclick="newItem(${p.id})">+ Content item</button></div>`:'';
- return dp(esc(p.title),`<span class="tag lc">${esc(moLbl)}</span><span class="tag">${esc(yrNum)}</span>`+pill(p.status||'DRAFT'),kvh([['Brand',esc(p.brand)],['Platform',esc(p.platform||'—')],['Month',esc(moLbl)],['Year',esc(yrNum)],['Status',pill(p.status||'DRAFT')],['Monthly goals',esc(p.monthlyGoals||'—')],['Notes',esc(p.notes||'—')],['Campaigns',p.campaigns.length],['Total items',p.items.length]]),typeBar+campCards+unassignedCard,acts);
+ const acts= [
+  ...allowedNextPlanStatuses(p.status,S.role).map(ns=>`<button class="btn ${ns==='APPROVED'?'p':ns==='NEEDS_CHANGES'?'dg':''}" onclick="transitionMonthlyPlanStatus(${Number(p.id)},'${ns}')">${esc(planStatusActionLabel(ns))}</button>`),
+  ...(cc?[`<button class="btn" onclick="newCamp(${p.id})">+ Campaign</button>`,`<button class="btn p" onclick="newItem(${p.id})">+ Content item</button>`]:[]),
+ ].join('');
+ return dp(esc(p.title),`<span class="tag lc">${esc(moLbl)}</span><span class="tag">${esc(yrNum)}</span>`+pill(p.status||'DRAFT'),kvh([['Brand',esc(p.brand)],['Platform',esc(p.platform||'—')],['Month',esc(moLbl)],['Year',esc(yrNum)],['Status',pill(p.status||'DRAFT')],['Monthly goals',esc(p.monthlyGoals||'—')],['Notes',esc(p.notes||'—')],['Campaigns',p.campaigns.length],['Total items',p.items.length]]),typeBar+campCards+unassignedCard,acts?`<div style="display:flex;gap:8px;flex-wrap:wrap">${acts}</div>`:'');
 }
 function teamDet(n){const x=TX[n];if(!x)return null;const i=tinfo(n),ad=S.role==='admin',ix=T.indexOf(n),openT=TK.filter(t=>i.m.some(u=>u.fullName===t.assignee)&&!DONE4.includes(t.status)),
  L=(h,b,js)=>`<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px"><h2>${h}</h2>${ad&&js?`<button class="btn sm" onclick="${js}">Edit</button>`:''}</div>${b}</div>`,e0='<p class="mute" style="margin:0">Nothing here yet.</p>',
@@ -2908,7 +3010,7 @@ const detPage=()=>{
  }
  if((S.role==='emp'||S.role==='cc')&&d.t==='task'){
   const t=TK.find(x=>x.id===d.id);
-  if(t&&t.assignee!==MEN[S.role]){
+  if(t&&!isTaskAssignee(t)){
    return `<div class="card empty" role="alert"><span class="chip">${ic('lock')}</span><h2>Access denied</h2><p class="mute">You do not have permission to view another user’s task.</p><button class="btn p" onclick="S.det=null;go('tasks')">Back to My Work</button></div>`;
   }
  }
@@ -2922,223 +3024,1410 @@ E_del=(k,i)=>{S.det=null;_ed(k,i)};
 tdet=id=>openD({t:'task',id});teamView=n=>openD({t:'team',n});
 subPage=b=>S.sub==='platforms'?bk("S.sub=null;S.q='';view(false)",'Social media platforms',b.name,[['Brands',"S.sub=null;S.q='';S.brand=null;view(false)"],[b.name,"S.sub=null;S.q='';view(false)"]])+platformsPage(b):_sp(b);
 
-/* ===== v6: plans live under each platform; type-aware content item form ===== */
-const FS={POST:[['format','Post format','select',['Photo','Graphic','Quote card','Product shot']],['visual','Visual direction','textarea'],['caption','Caption','textarea'],['hashtags','Hashtags'],['cta','Call to action'],['alt','Alt text']],
-REEL:[['duration','Duration','select',['15s','30s','60s','90s']],['hook','Hook (first 3 seconds)'],['script','Script / storyboard','textarea'],['audio','Audio / music'],['onscreen','On-screen text'],['cover','Cover frame idea'],['caption','Caption','textarea'],['hashtags','Hashtags'],['cta','Call to action']],
-STORY:[['frames','Number of frames','number'],['storyplan','Frame-by-frame plan','textarea'],['sticker','Interactive sticker','select',['None','Poll','Quiz','Question','Link','Countdown']],['caption','Caption','textarea'],['link','Link (if any)'],['cta','Call to action']]};
+/* ===== v6: brand-scoped Social Media Platforms → Monthly Content Plans → Content Items ===== */
+const FS={
+ POST:[['caption','Caption','textarea']],
+ REEL:[['caption','Caption','textarea']],
+ STORY:[['caption','Caption','textarea']],
+};
 const CONTENT_TYPES=['POST','REEL','STORY'];
-const ALLOWED={INSTAGRAM:CONTENT_TYPES,FACEBOOK:CONTENT_TYPES,TIKTOK:CONTENT_TYPES,LINKEDIN:CONTENT_TYPES,YOUTUBE:CONTENT_TYPES};
-const fld=([n,l,ty,o],v)=>ty==='textarea'?`<div class="fl" style="grid-column:1/-1"><label>${esc(l)}</label><textarea data-f="${esc(n)}">${esc(v[n])}</textarea></div>`:ty==='select'?`<div class="fl"><label>${esc(l)}</label><select data-f="${esc(n)}">${o.map(x=>`<option value="${esc(x)}" ${x===v[n]?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`:`<div class="fl"><label>${esc(l)}</label><input data-f="${esc(n)}" type="${esc(ty||'text')}" value="${esc(v[n])}"></div>`;
-function itModal(pid,v,eid){const p=pl(pid),ty=CONTENT_TYPES,t=ty.includes(v.type)?v.type:ty[0];v.type=t;
- return `<div class="dlg"><h2>${eid?'Edit':'New'} content item</h2><p class="mute" style="margin:0 0 16px">${esc(p.platform)} · ${esc(p.title)}. Accepted types: POST, REEL, STORY.</p><div class="pg">${fld(['title','Title *'],v)}<div class="fl"><label>Type *</label><select data-f="type" onchange="itType(${pid},this.value${eid?','+eid:''})">${ty.map(x=>`<option value="${esc(x)}" ${x===t?'selected':''}>${esc(x)}</option>`).join('')}</select></div>${fld(['campaign','Campaign','select',['—',...p.campaigns.map(c=>c.name)]],v)}${fld(['date','Scheduled date','date'],v)}${fld(['reference','Reference'],v)}${fld(['toneOfVoice','Tone of voice'],v)}${FS[t].map(f=>fld(f,v)).join('')}${fld(['notes','Notes','textarea'],v)}</div><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="itSave(${pid}${eid?','+eid:''})">${eid?'Save':'Create'} ${esc(lab(t))}</button></div></div>`}
-const itVals=()=>Object.fromEntries([...document.querySelectorAll('.dlg [data-f]')].map(x=>[x.dataset.f,x.value]));
-function itType(pid,t,eid){const v=itVals();v.type=CONTENT_TYPES.includes(t)?t:'POST';const ov=$('.ov');if(ov)ov.innerHTML=itModal(pid,v,eid)}
-let itSave=function(pid,eid){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;clearDlgErrs(dlg);const v=itVals();let bad=false;if(!(v.title||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="title"]'),'Title is required.');bad=true}if(!CONTENT_TYPES.includes(v.type)){setDlgErr(dlg,dlg.querySelector('[data-f="type"]'),'Only POST, REEL and STORY types are accepted.');bad=true}if(bad)return;const p=pl(pid);if(!p)return;
- dlg._submitted=true;
- if(eid){const it=fItem(eid)[0];Object.assign(it,v);if(it.stage==='APPROVED'){it.stage='IN_REVIEW';it.approvedAt='';it.approvedBy='';snapV(it);it.v=(it.v||1)+1;logH(it,'Edited after approval','Returned to internal review')}}else p.items.push({...v,id:++IDN,platform:p.platform,assignee:'',priority:'MEDIUM',status:'TODO'});closeM();toast(eid?'Changes saved':'Content item created');if(eid)view(false);else openSub('item',p.items[p.items.length-1].id)};
-function editItem(id){const[i,p]=fItem(id);modal(itModal(p.id,{...i},id))}
-const cfm=(t,js)=>modal(`<div class="dlg"><h2>${t}</h2><p class="mute">This can’t be undone.</p><div class="ft"><button class="btn" onclick="closeM()">Keep it</button><button class="btn p" style="background:var(--et);border-color:var(--et)" onclick="${js}">Delete</button></div></div>`);
-function doDelItem(id){
- if(S.role!=='cc')return toast('Only the Content Creator can edit or delete content items.');
- const found=fItem(id);
- const item=found?.[0];
- PLANS.forEach(p=>{p.items=p.items.filter(i=>i.id!==id)});
- closeM();
- toast('Deleted');
- S.det=null;
- view(false);
- if(item?._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  apiCall('/content-items/'+item._id,{method:'DELETE'}).catch(err=>{if(err?.message)toast(err.message)});
- }
-}
-const delItem=id=>{if(S.role!=='cc')return toast('Only the Content Creator can edit or delete content items.');cfm('Delete this content item?',`doDelItem(${id})`)};
+const PLATFORM_PRESETS=[
+ {value:'INSTAGRAM',label:'Instagram'},
+ {value:'FACEBOOK',label:'Facebook'},
+ {value:'TIKTOK',label:'TikTok'},
+ {value:'LINKEDIN',label:'LinkedIn'},
+ {value:'YOUTUBE',label:'YouTube'},
+ {value:'X',label:'X (Twitter)'},
+ {value:'SNAPCHAT',label:'Snapchat'},
+];
 const PLAN_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const PLAN_MONTHS_FULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const PLAN_STATUSES=['DRAFT','IN_REVIEW','NEEDS_CHANGES','APPROVED'];
-function planYear(p){if(p?.year)return Number(p.year);const m=/\b(20\d{2})\b/.exec(String(p?.month||''));return m?Number(m[1]):2026}
-function planMonthNum(p){if(p?.monthNum)return Number(p.monthNum);const txt=String(p?.month||'');const idx=PLAN_MONTHS.findIndex(m=>txt.toLowerCase().includes(m.toLowerCase()));return idx>=0?idx+1:11}
-function doDelPlan(id){
- if(S.role!=='cc')return toast('Only the Content Creator can edit or delete a plan.');
- const idx=PLANS.findIndex(p=>p.id===id);
- if(idx<0)return;
- const plan=PLANS[idx];
- PLANS.splice(idx,1);
- closeM();
- toast('Plan deleted');
- view(false);
- if(plan?._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  apiCall('/content-plans/'+plan._id,{method:'DELETE'}).catch(err=>{if(err?.message)toast(err.message)});
+
+const PLAT_UI={
+ brandId:null,
+ brandName:'',
+ accounts:[],
+ accountsLoading:false,
+ accountsLoaded:false,
+ accountsError:'',
+ selectedAccountId:null,
+ plans:[],
+ plansLoading:false,
+ plansLoaded:false,
+ plansError:'',
+ itemsByPlanId:{},
+ campaignsByPlanId:{},
+ tasksByItemId:{},
+ itemsLoading:false,
+ _loadSeq:0,
+ _planSeq:0,
+};
+
+function canAddPlatform(){return S.role==='admin'||S.role==='am'||S.role==='cc'}
+function canManagePlatforms(){return S.role==='admin'||S.role==='am'}
+function canManagePlans(){return S.role==='admin'||S.role==='am'||S.role==='cc'}
+function canManageItems(){return S.role==='cc'}
+function canAssignItems(){return S.role==='am'||S.role==='admin'}
+function isLiveApi(){return Boolean(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode)}
+function formatPlatformLabel(raw){
+ const up=String(raw||'').trim().toUpperCase();
+ const hit=PLATFORM_PRESETS.find(p=>p.value===up);
+ if(hit)return hit.label;
+ const s=String(raw||'').trim();
+ return s?s.charAt(0).toUpperCase()+s.slice(1).toLowerCase():'Platform';
+}
+function isValidHttpUrl(val){
+ const s=String(val||'').trim();
+ if(!s)return true;
+ if(!/^https?:\/\//i.test(s))return false;
+ try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch{return false}
+}
+function allowedNextPlanStatuses(curStatus,role){
+ const st=String(curStatus||'DRAFT').toUpperCase();
+ if(role==='cc')return (st==='DRAFT'||st==='NEEDS_CHANGES')?['IN_REVIEW']:[];
+ if(role==='am')return st==='IN_REVIEW'?['APPROVED','NEEDS_CHANGES']:[];
+ if(role==='admin'){
+  if(st==='DRAFT'||st==='NEEDS_CHANGES')return ['IN_REVIEW'];
+  if(st==='IN_REVIEW')return ['APPROVED','NEEDS_CHANGES'];
+ }
+ return [];
+}
+function planStatusActionLabel(nextStatus){
+ if(nextStatus==='IN_REVIEW')return 'Submit to Review';
+ if(nextStatus==='APPROVED')return 'Approve';
+ if(nextStatus==='NEEDS_CHANGES')return 'Request Changes';
+ return lab(nextStatus);
+}
+function ingestTeamsList(tList){
+ if(!Array.isArray(tList))return;
+ API_CACHE.teamMembersById=API_CACHE.teamMembersById||{};
+ API_CACHE.teamMembersByName=API_CACHE.teamMembersByName||{};
+ API_CACHE.usersByIdObj=API_CACHE.usersByIdObj||{};
+ tList.forEach(tm=>{
+  if(!tm||!tm.name)return;
+  if(tm.id!=null)API_CACHE.teamsByName[tm.name]=Number(tm.id);
+  const rawUsers=[];
+  if(Array.isArray(tm.memberships)){
+   tm.memberships.forEach(m=>{const u=m?.user||m;if(u)rawUsers.push(u)});
+  }
+  if(Array.isArray(tm.members)){
+   tm.members.forEach(m=>{const u=m?.user||m;if(u)rawUsers.push(u)});
+  }
+  if(tm.teamLead&&tm.teamLead.id)rawUsers.push(tm.teamLead);
+  const seen=new Set();
+  const members=[];
+  rawUsers.forEach(u=>{
+   const uid=Number(u?.id||u?._id||0);
+   const fullName=String(u?.fullName||u?.name||'').trim();
+   if(!fullName)return;
+   const roleName=String(u?.role?.name||u?.role||'').trim().toUpperCase();
+   if(roleName==='CLIENT'||u?.isActive===false)return;
+   const key=uid?`id:${uid}`:`name:${fullName.toLowerCase()}`;
+   if(seen.has(key))return;
+   seen.add(key);
+   const norm={id:uid||null,fullName,email:u?.email||'',roleName,jobTitle:u?.jobTitle?.name||u?.jobTitle||''};
+   members.push(norm);
+   if(uid){
+    API_CACHE.usersByName[fullName]=uid;
+    API_CACHE.usersById[uid]=fullName;
+    API_CACHE.usersByIdObj[uid]=norm;
+   }
+  });
+  if(tm.id!=null)API_CACHE.teamMembersById[Number(tm.id)]=members;
+  API_CACHE.teamMembersByName[tm.name]=members;
+  if(TX[tm.name])TX[tm.name].members=members;
+ });
+}
+function ingestTasksForAssignments(tkList,resetAll=false){
+ if(!Array.isArray(tkList))return;
+ if(resetAll){
+  PLAT_UI.tasksByItemId={};
+  API_CACHE.tasksById={};
+ }else{
+  PLAT_UI.tasksByItemId=PLAT_UI.tasksByItemId||{};
+  API_CACHE.tasksById=API_CACHE.tasksById||{};
+ }
+ tkList.forEach(t=>{
+  if(!t||String(t.status||'').toUpperCase()==='CANCELLED')return;
+  const tid=Number(t.id||t._id||0);
+  const itemId=Number(t.contentItemId||t.contentItem?.id||0);
+  const assignedTo=Number(t.assignedTo||t.assignee?.id||0)||null;
+  const assigneeName=t.assignee?.fullName||(assignedTo?API_CACHE.usersById[assignedTo]:'')||(typeof t.assignee==='string'?t.assignee:'')||(assignedTo?'User #'+assignedTo:'');
+  if(assignedTo&&t.assignee?.fullName){
+   API_CACHE.usersById[assignedTo]=t.assignee.fullName;
+   API_CACHE.usersByName[t.assignee.fullName]=assignedTo;
+  }
+  const wl=String(t.workLink||t.submissionUrl||'').trim();
+  if(!itemId)return;
+  const entry=PLAT_UI.tasksByItemId[itemId]||(PLAT_UI.tasksByItemId[itemId]={creationTask:null,reviewTask:null});
+  const tType=String(t.type||t.kind||'').toUpperCase();
+  if(tType==='CONTENT_CREATION'||tType==='CONTENT_MODIFICATION'||tType==='CREATION'){
+   entry.creationTask={id:tid||null,contentItemId:itemId,assignedTo,assigneeName,status:t.status||'TODO',workLink:wl,submissionUrl:wl};
+  }else if(tType==='REVIEW'){
+   entry.reviewTask={id:tid||null,contentItemId:itemId,assignedTo,assigneeName,status:t.status||'TODO',workLink:wl,submissionUrl:wl};
+  }
+ });
+}
+function getBrandRecord(brandNameOrId){
+ if(brandNameOrId&&typeof brandNameOrId==='object')return brandNameOrId;
+ const byId=Number(brandNameOrId);
+ if(Number.isSafeInteger(byId)&&byId>0){
+  const hit=D.brands.rows.find(b=>Number(b._id)===byId);
+  if(hit)return hit;
+ }
+ const name=String(brandNameOrId||PLAT_UI.brandName||S.brand||'').trim();
+ return D.brands.rows.find(b=>b.name===name)||null;
+}
+function getBrandTeamMembers(brandNameOrId){
+ const b=getBrandRecord(brandNameOrId);
+ if(!b)return [];
+ API_CACHE.teamMembersById=API_CACHE.teamMembersById||{};
+ API_CACHE.teamMembersByName=API_CACHE.teamMembersByName||{};
+ const tId=Number(b.teamServerId||API_CACHE.teamsByName[b.teamId]||0);
+ if(tId&&Array.isArray(API_CACHE.teamMembersById[tId])){
+  return API_CACHE.teamMembersById[tId];
+ }
+ if(b.teamId&&b.teamId!=='—'&&Array.isArray(API_CACHE.teamMembersByName[b.teamId])){
+  return API_CACHE.teamMembersByName[b.teamId];
+ }
+ if(!isLiveApi()&&b.teamId&&b.teamId!=='—'){
+  return D.users.rows
+   .filter(u=>u.teamId===b.teamId&&u.roleId!=='Client'&&u.isActive!==false)
+   .map(u=>({id:u._id||API_CACHE.usersByName[u.fullName]||null,fullName:u.fullName,roleName:String(u.roleId||'').toUpperCase()}));
+ }
+ return [];
+}
+function getItemAssignmentInfo(item){
+ const itemId=Number(item?._id||item?.id||0);
+ const cached=itemId&&PLAT_UI.tasksByItemId?PLAT_UI.tasksByItemId[itemId]:null;
+ const tkCreation=itemId?TK.find(t=>t.kind==='CREATION'&&Number(t.contentItemId)===itemId&&t.status!=='CANCELLED'):null;
+ const tkReview=itemId?TK.find(t=>t.kind==='REVIEW'&&Number(t.contentItemId)===itemId&&t.status!=='CANCELLED'):null;
+ const cTask=cached?.creationTask||(tkCreation?{id:Number(tkCreation._id||tkCreation.id),assignedTo:Number(tkCreation.assignedTo||tkCreation.assigneeId||API_CACHE.usersByName[tkCreation.assignee]||0)||null,assigneeName:tkCreation.assignee}:null);
+ const rTask=cached?.reviewTask||(tkReview?{id:Number(tkReview._id||tkReview.id),assignedTo:Number(tkReview.assignedTo||tkReview.assigneeId||API_CACHE.usersByName[tkReview.assignee]||0)||null,assigneeName:tkReview.assignee}:null);
+ const productionName=cTask?.assigneeName||(item?.productionAssignee)||'Unassigned';
+ const reviewerName=rTask?.assigneeName||(item?.reviewerAssignee)||'Unassigned';
+ return {
+  productionName:productionName||'Unassigned',
+  productionUserId:cTask?.assignedTo||null,
+  creationTaskId:cTask?.id||null,
+  reviewerName:reviewerName||'Unassigned',
+  reviewerUserId:rTask?.assignedTo||null,
+  reviewTaskId:rTask?.id||null,
+ };
+}
+function formatShortDate(iso){
+ if(!iso)return '—';
+ const s=String(iso).slice(0,10);
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+ if(!m)return s;
+ const mo=PLAN_MONTHS[Number(m[2])-1]||m[2];
+ return `${Number(m[3])} ${mo} ${m[1]}`;
+}
+function mapBackendItemToUi(it,platAccName,campaignsList,brandName){
+ const pubSt=String(it.publishStatus||'NOT_PUBLISHED').toUpperCase();
+ const revSt=String(it.clientReviewStatus||'NOT_READY').toUpperCase();
+ let stage='DRAFT';
+ if(pubSt==='PUBLISHED')stage='PUBLISHED';
+ else if(revSt==='APPROVED')stage='APPROVED';
+ else if(revSt==='PENDING_CLIENT_REVIEW')stage='CLIENT_REVIEW';
+ else if(revSt==='CHANGES_REQUESTED'||revSt==='IN_MODIFICATION')stage='CHANGES_REQUESTED';
+ const pub=pubSt!=='NOT_PUBLISHED'?{status:pubSt,d:it.publishedAt?String(it.publishedAt).slice(0,10):'',u:it.publishUrl||'',n:it.publishNotes||'',by:it.publisher?.fullName||''}:null;
+ const campName=it.campaign?.name||(campaignsList||[]).find(c=>Number(c.id||c._id)===Number(it.campaignId))?.name||'—';
+ return {
+  id:it.id,_id:it.id,contentPlanId:it.contentPlanId,campaignId:it.campaignId??null,
+  title:it.title,type:(it.type||'POST').toUpperCase(),platform:platAccName||'',
+  campaign:campName,date:it.scheduledDate?String(it.scheduledDate).slice(0,10):'',
+  scheduledDate:it.scheduledDate||null,
+  caption:it.caption||'',notes:it.notes||'',reference:it.reference||'',
+  materialUrl:it.materialUrl||'',link:it.materialUrl||it.reference||'',
+  toneOfVoice:it.toneOfVoice||'',assignee:it.creator?.fullName||'',
+  priority:'MEDIUM',status:'TODO',
+  stage,clientReviewStatus:revSt,publishStatus:pubSt,pub,
+  approvedAt:it.clientApprovedAt?String(it.clientApprovedAt).slice(0,16).replace('T',' '):'',
+  approvedBy:revSt==='APPROVED'?(D.brands.rows.find(b=>b.name===brandName)?.clientId||'Client'):'',
+  v:1,comments:[],hist:[],vers:[],
+ };
+}
+function syncGlobalPlatformsForBrand(brandName,brandId,accounts){
+ const keep=D.platform.rows.filter(r=>brandId&&r.brandServerId?Number(r.brandServerId)!==Number(brandId):r.brandId!==brandName);
+ const mapped=accounts.map(a=>{
+  API_CACHE.platformsByAccount[a.accountName]=a.id;
+  return {_id:a.id,brandServerId:a.brandId,brandId:brandName,platform:(a.platform||'').toUpperCase(),accountName:a.accountName,accountUrl:a.accountUrl||'',isActive:a.isActive!==false};
+ });
+ D.platform.rows=[...mapped,...keep];
+}
+function syncGlobalPlansForPlatform(brandName,platformAccount,plans,itemsByPlanId,campaignsByPlanId){
+ const accId=Number(platformAccount.id);
+ for(let idx=PLANS.length-1;idx>=0;idx--){
+  if(Number(PLANS[idx].platformAccountId)===accId){PLANS.splice(idx,1)}
+ }
+ plans.forEach(p=>{
+  const camps=(campaignsByPlanId[p.id]||[]).map(c=>{
+   API_CACHE.campaignsByName[c.name]=c.id;
+   return {id:c.id,_id:c.id,name:c.name,objective:c.objective||'',startDate:c.startDate?String(c.startDate).slice(0,10):'',endDate:c.endDate?String(c.endDate).slice(0,10):''};
+  });
+  const items=(itemsByPlanId[p.id]||[]).map(it=>mapBackendItemToUi(it,platformAccount.accountName,camps,brandName));
+  const mLabel=`${PLAN_MONTHS[(Number(p.month)||1)-1]||'Jan'} ${p.year}`;
+  API_CACHE.plansByTitle[p.title]=p.id;
+  PLANS.push({
+   id:p.id,_id:p.id,brandId:p.brandId,brand:brandName,
+   platformAccountId:p.platformAccountId,platform:platformAccount.accountName,
+   title:p.title,month:mLabel,year:Number(p.year),monthNum:Number(p.month),
+   monthlyGoals:p.monthlyGoals||'',notes:p.notes||'',
+   status:(p.status||'DRAFT').toUpperCase(),
+   createdAt:p.createdAt||null,updatedAt:p.updatedAt||null,
+   campaigns:camps,items,
+  });
+ });
+}
+function rerenderIfOnPlatforms(brandName){
+ if(S.page==='brands'&&S.brand===brandName&&S.sub==='platforms'&&!S.det){view(false)}
+}
+async function loadBrandPlatforms(brandObj,preferredAccountId=null){
+ const brandName=brandObj.name;
+ const brandId=brandObj._id||API_CACHE.brandsByName[brandName]||null;
+ const seq=++PLAT_UI._loadSeq;
+ PLAT_UI.brandId=brandId;
+ PLAT_UI.brandName=brandName;
+ PLAT_UI.accountsLoading=true;
+ PLAT_UI.accountsError='';
+ if(!isLiveApi()||!brandId){
+  PLAT_UI.accountsLoading=false;
+  PLAT_UI.accountsLoaded=true;
+  PLAT_UI.accounts=[];
+  PLAT_UI.selectedAccountId=null;
+  PLAT_UI.plans=[];
+  PLAT_UI.plansLoaded=true;
+  rerenderIfOnPlatforms(brandName);
+  return;
+ }
+ try{
+  const res=await apiCall(`/platform-accounts?brandId=${encodeURIComponent(brandId)}`);
+  if(seq!==PLAT_UI._loadSeq)return;
+  const accounts=Array.isArray(res)?res:(res?.accounts||res?.platformAccounts||[]);
+  PLAT_UI.accounts=accounts;
+  PLAT_UI.accountsLoaded=true;
+  PLAT_UI.accountsLoading=false;
+  syncGlobalPlatformsForBrand(brandName,brandId,accounts);
+  const desiredId=preferredAccountId!=null?Number(preferredAccountId):PLAT_UI.selectedAccountId;
+  const exists=desiredId!=null&&accounts.some(a=>Number(a.id)===Number(desiredId));
+  PLAT_UI.selectedAccountId=exists?Number(desiredId):(accounts[0]?Number(accounts[0].id):null);
+  if(PLAT_UI.selectedAccountId!=null){
+   rerenderIfOnPlatforms(brandName);
+   await loadPlatformPlans(brandId,PLAT_UI.selectedAccountId,brandName);
+  }else{
+   PLAT_UI.plans=[];
+   PLAT_UI.plansLoaded=true;
+   PLAT_UI.plansLoading=false;
+   PLAT_UI.itemsByPlanId={};
+   PLAT_UI.campaignsByPlanId={};
+   rerenderIfOnPlatforms(brandName);
+  }
+ }catch(err){
+  if(seq!==PLAT_UI._loadSeq)return;
+  PLAT_UI.accountsLoading=false;
+  PLAT_UI.accountsLoaded=true;
+  PLAT_UI.accountsError=err?.message||'Could not load platform accounts.';
+  toast(PLAT_UI.accountsError);
+  rerenderIfOnPlatforms(brandName);
  }
 }
-function delPlan(id){
- if(S.role!=='cc')return toast('Only the Content Creator can edit or delete a plan.');
- const p=pl(id);if(!p)return;
- const cCount=(p.campaigns||[]).length,iCount=(p.items||[]).length;
- const warn=cCount||iCount?`<div class="note wn" role="alert" style="margin:12px 0"><b>⚠</b><span>Warning: This plan has ${cCount} linked campaign${cCount===1?'':'s'} and ${iCount} linked content item${iCount===1?'':'s'}. Deleting it will permanently remove them.</span></div>`:'';
- modal(`<div class="dlg"><h2>Delete “${esc(p.title)}”?</h2>${warn}<p class="mute">This can’t be undone.</p><div class="ft"><button class="btn" onclick="closeM()">Keep it</button><button class="btn p" style="background:var(--et);border-color:var(--et)" onclick="doDelPlan(${id})">Delete plan</button></div></div>`);
+async function loadPlatformPlans(brandId,platformAccountId,brandName=PLAT_UI.brandName){
+ const seq=++PLAT_UI._planSeq;
+ PLAT_UI.plansLoading=true;
+ PLAT_UI.plansError='';
+ PLAT_UI.itemsLoading=false;
+ if(!isLiveApi()||!brandId||!platformAccountId){
+  PLAT_UI.plansLoading=false;
+  PLAT_UI.plansLoaded=true;
+  PLAT_UI.plans=[];
+  PLAT_UI.itemsByPlanId={};
+  PLAT_UI.campaignsByPlanId={};
+  rerenderIfOnPlatforms(brandName);
+  return;
+ }
+ try{
+  const [res,tasksRes,teamsRes]=await Promise.all([
+   apiCall(`/content-plans?brandId=${encodeURIComponent(brandId)}&platformAccountId=${encodeURIComponent(platformAccountId)}`),
+   S.role!=='client'?apiCall('/tasks').catch(()=>null):Promise.resolve(null),
+   (!API_CACHE.teamMembersById||!Object.keys(API_CACHE.teamMembersById).length)?apiCall('/teams').catch(()=>null):Promise.resolve(null),
+  ]);
+  if(seq!==PLAT_UI._planSeq)return;
+  if(teamsRes){
+   const tList=Array.isArray(teamsRes)?teamsRes:(teamsRes.teams||[]);
+   ingestTeamsList(tList);
+  }
+  if(tasksRes){
+   const tkList=Array.isArray(tasksRes)?tasksRes:(tasksRes.tasks||[]);
+   ingestTasksForAssignments(tkList);
+  }
+  const plans=Array.isArray(res)?res:(res?.plans||res?.contentPlans||[]);
+  PLAT_UI.plans=plans;
+  PLAT_UI.plansLoading=false;
+  PLAT_UI.plansLoaded=true;
+  PLAT_UI.itemsByPlanId={};
+  PLAT_UI.campaignsByPlanId={};
+  if(plans.length){
+   PLAT_UI.itemsLoading=true;
+   rerenderIfOnPlatforms(brandName);
+   await Promise.all(plans.map(async plan=>{
+    const [itemsRes,campsRes]=await Promise.all([
+     apiCall(`/content-items?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null),
+     apiCall(`/campaigns?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null),
+    ]);
+    if(seq!==PLAT_UI._planSeq)return;
+    PLAT_UI.itemsByPlanId[plan.id]=Array.isArray(itemsRes)?itemsRes:(itemsRes?.items||itemsRes?.contentItems||[]);
+    PLAT_UI.campaignsByPlanId[plan.id]=Array.isArray(campsRes)?campsRes:(campsRes?.campaigns||[]);
+   }));
+   if(seq!==PLAT_UI._planSeq)return;
+   PLAT_UI.itemsLoading=false;
+  }
+  const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(platformAccountId));
+  if(acc)syncGlobalPlansForPlatform(brandName,acc,plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+  rerenderIfOnPlatforms(brandName);
+ }catch(err){
+  if(seq!==PLAT_UI._planSeq)return;
+  PLAT_UI.plansLoading=false;
+  PLAT_UI.plansLoaded=true;
+  PLAT_UI.itemsLoading=false;
+  PLAT_UI.plansError=err?.message||'Could not load monthly content plans.';
+  toast(PLAT_UI.plansError);
+  rerenderIfOnPlatforms(brandName);
+ }
 }
-function parsePlanYm(ym){
- const m=/^(\d{4})-(\d{2})$/.exec(String(ym||'').trim());
- if(!m){const d=new Date();return{year:d.getFullYear(),month:d.getMonth()+1,label:d.toLocaleString('en',{month:'short',year:'numeric'})}}
- const yr=Number(m[1]),mo=Number(m[2]);
- const lbl=PLAN_MONTHS[mo-1]+' '+yr;
- return{year:yr,month:mo,label:lbl};
+function selectPlatformAccount(accountId){
+ const id=Number(accountId);
+ if(Number(PLAT_UI.selectedAccountId)===id&&PLAT_UI.plansLoaded)return;
+ PLAT_UI.selectedAccountId=id;
+ PLAT_UI.plans=[];
+ PLAT_UI.plansLoaded=false;
+ PLAT_UI.itemsByPlanId={};
+ PLAT_UI.campaignsByPlanId={};
+ view(false);
+ loadPlatformPlans(PLAT_UI.brandId,id,PLAT_UI.brandName);
 }
-function editPlan(id){
- if(S.role!=='cc')return toast('Only the Content Creator can edit or delete a plan.');
- const p=pl(id);if(!p)return;
- const yrVal=planYear(p),moVal=planMonthNum(p);
- modal(`<div class="dlg"><h2>Edit content plan</h2><p class="mute" style="margin:0 0 16px">${esc(p.platform)} · ${esc(p.brand)}</p>
+
+/* --- Platform Account Modals & Server-First Mutations --- */
+function openAddPlatformModal(editId=null){
+ const editing=editId!=null;
+ if(editing?!canManagePlatforms():!canAddPlatform())return toast(editing?'Only Admins and Account Managers can edit platform accounts.':'You do not have permission to add platform accounts.');
+ const acc=editing?PLAT_UI.accounts.find(a=>Number(a.id)===Number(editId)):null;
+ if(editing&&!acc)return;
+ const existingPlat=acc?String(acc.platform||'').toUpperCase():PLATFORM_PRESETS[0].value;
+ const isPreset=PLATFORM_PRESETS.some(p=>p.value===existingPlat);
+ const presetVal=isPreset?existingPlat:'__CUSTOM__';
+ modal(`<div class="dlg">
+  <h2>${editing?'Edit Platform':'Add Platform'}</h2>
+  <p class="mute" style="margin:0 0 16px">Brand: <b>${esc(PLAT_UI.brandName)}</b></p>
+  <div id="plat-modal-err" class="note er" style="display:none;margin:0 0 14px"></div>
   <div class="pg">
-   <div class="fl" style="grid-column:1/-1"><label>Plan title *</label><input id="ep-title" value="${esc(p.title)}"></div>
-   <div class="fl"><label>Year *</label><input id="ep-year" type="number" min="2000" max="2100" value="${esc(yrVal)}"></div>
-   <div class="fl"><label>Month (1–12) *</label><input id="ep-month-num" type="number" min="1" max="12" value="${esc(moVal)}"></div>
-   <div class="fl" style="grid-column:1/-1"><label>Monthly goals</label><textarea id="ep-goals">${esc(p.monthlyGoals||'')}</textarea></div>
-   <div class="fl" style="grid-column:1/-1"><label>Notes</label><textarea id="ep-notes">${esc(p.notes||'')}</textarea></div>
+   <div class="fl">
+    <label>Platform *</label>
+    <select id="pm-preset" onchange="onPlatformPresetChange(this.value)">
+     ${PLATFORM_PRESETS.map(p=>`<option value="${esc(p.value)}" ${presetVal===p.value?'selected':''}>${esc(p.label)}</option>`).join('')}
+     <option value="__CUSTOM__" ${presetVal==='__CUSTOM__'?'selected':''}>Other platform…</option>
+    </select>
+   </div>
+   <div class="fl" id="pm-custom-wrap" style="display:${presetVal==='__CUSTOM__'?'flex':'none'}">
+    <label>Custom platform name *</label>
+    <input id="pm-custom" maxlength="30" value="${esc(isPreset?'':(acc?.platform||''))}" placeholder="e.g. TELEGRAM">
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label>Account name / handle *</label>
+    <input id="pm-name" maxlength="200" value="${esc(acc?.accountName||'')}" placeholder="e.g. @${esc((PLAT_UI.brandName||'brand').toLowerCase().replace(/\s+/g,''))}">
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label>Account URL (optional, must start with https:// or http://)</label>
+    <input id="pm-url" type="url" value="${esc(acc?.accountUrl||'')}" placeholder="https://instagram.com/example">
+   </div>
   </div>
-  <div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="saveEditPlan(${p.id})">Save plan</button></div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Cancel</button>
+   <button class="btn p" id="pm-submit" onclick="submitPlatformModal(${editing?Number(acc.id):'null'})">${editing?'Save changes':'Add Platform'}</button>
+  </div>
  </div>`);
 }
-async function saveEditPlan(id){
- if(S.role!=='cc')return toast('Only the Content Creator can edit or delete a plan.');
- const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
+function onPlatformPresetChange(val){
+ const w=$('#pm-custom-wrap');
+ if(w)w.style.display=val==='__CUSTOM__'?'flex':'none';
+}
+function showModalBannerError(id,msg){
+ const el=document.getElementById(id);
+ if(el){el.style.display='flex';el.innerHTML=`<b>!</b><span>${esc(msg)}</span>`}
+ toast(msg);
+}
+async function submitPlatformModal(editId=null){
+ const editing=editId!=null;
+ if(editing?!canManagePlatforms():!canAddPlatform())return toast(editing?'Only Admins and Account Managers can edit platform accounts.':'You do not have permission to add platform accounts.');
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
  clearDlgErrs(dlg);
- const p=pl(id);if(!p)return;
- const title=($('#ep-title')?.value||'').trim();
- const yr=Number($('#ep-year')?.value);
- const mo=Number($('#ep-month-num')?.value);
- const monthlyGoals=($('#ep-goals')?.value||'').trim();
- const notes=($('#ep-notes')?.value||'').trim();
+ const errBox=document.getElementById('plat-modal-err');
+ if(errBox)errBox.style.display='none';
+ const preset=$('#pm-preset')?.value||'';
+ const customVal=($('#pm-custom')?.value||'').trim();
+ const platform=(preset==='__CUSTOM__'?customVal:preset).trim();
+ const accountName=($('#pm-name')?.value||'').trim();
+ const accountUrl=($('#pm-url')?.value||'').trim();
  let bad=false;
- if(!title){setDlgErr(dlg,$('#ep-title'),'Plan title is required.');bad=true}
- if(!Number.isInteger(yr)||yr<2000||yr>2100){setDlgErr(dlg,$('#ep-year'),'Enter a valid 4-digit year (2000–2100).');bad=true}
- if(!Number.isInteger(mo)||mo<1||mo>12){setDlgErr(dlg,$('#ep-month-num'),'Month must be a number from 1 to 12.');bad=true}
+ if(!platform){setDlgErr(dlg,preset==='__CUSTOM__'?$('#pm-custom'):$('#pm-preset'),'Platform is required.');bad=true}
+ else if(platform.length>30){setDlgErr(dlg,$('#pm-custom'),'Platform must be 30 characters or fewer.');bad=true}
+ if(!accountName){setDlgErr(dlg,$('#pm-name'),'Account name is required.');bad=true}
+ else if(accountName.length>200){setDlgErr(dlg,$('#pm-name'),'Account name must be 200 characters or fewer.');bad=true}
+ if(accountUrl&&!isValidHttpUrl(accountUrl)){
+  setDlgErr(dlg,$('#pm-url'),'Enter a valid URL starting with https:// or http:// (e.g. https://instagram.com/example).');
+  bad=true;
+ }
  if(bad)return;
- const lbl=PLAN_MONTHS[mo-1]+' '+yr;
- dlg._submitted=true;
- const prev={title:p.title,month:p.month,year:p.year,monthNum:p.monthNum,monthlyGoals:p.monthlyGoals,notes:p.notes};
- p.title=title;p.month=lbl;p.year=yr;p.monthNum=mo;p.monthlyGoals=monthlyGoals;p.notes=notes;
- closeM();
- if(p._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  try{
-   await apiCall('/content-plans/'+p._id,{method:'PATCH',body:{title,year:yr,month:mo,monthlyGoals:monthlyGoals||null}});
-  }catch(err){
-   Object.assign(p,prev);
-   toast(err?.message||'Could not update content plan');
-   return view(false);
+ if(!PLAT_UI.brandId)return showModalBannerError('plat-modal-err','Current brand ID is unavailable. Please refresh.');
+ const btn=$('#pm-submit');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent=editId!=null?'Saving…':'Adding…'}
+ try{
+  if(editId!=null){
+   const updated=await apiCall(`/platform-accounts/${encodeURIComponent(editId)}`,{
+    method:'PATCH',
+    body:{platform,accountName,accountUrl:accountUrl||null},
+   });
+   const idx=PLAT_UI.accounts.findIndex(a=>Number(a.id)===Number(editId));
+   if(idx>=0&&updated)PLAT_UI.accounts[idx]=updated;
+   syncGlobalPlatformsForBrand(PLAT_UI.brandName,PLAT_UI.brandId,PLAT_UI.accounts);
+   closeM();
+   toast('Platform updated');
+   view(false);
+  }else{
+   const created=await apiCall('/platform-accounts',{
+    method:'POST',
+    body:{brandId:Number(PLAT_UI.brandId),platform,accountName,accountUrl:accountUrl||null},
+   });
+   if(created?.id){
+    PLAT_UI.accounts=[created,...PLAT_UI.accounts];
+    PLAT_UI.selectedAccountId=Number(created.id);
+    PLAT_UI.plans=[];
+    PLAT_UI.plansLoaded=false;
+    PLAT_UI.itemsByPlanId={};
+    PLAT_UI.campaignsByPlanId={};
+    syncGlobalPlatformsForBrand(PLAT_UI.brandName,PLAT_UI.brandId,PLAT_UI.accounts);
+   }
+   closeM();
+   toast('Platform added');
+   view(false);
+   if(created?.id){
+    await loadPlatformPlans(PLAT_UI.brandId,Number(created.id),PLAT_UI.brandName);
+   }
   }
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent=editId!=null?'Save changes':'Add Platform'}
+  showModalBannerError('plat-modal-err',err?.message||'Could not save platform account.');
  }
- toast('Plan updated');
- view(false);
 }
-async function setPlanStatus(id,status){
- if(!PLAN_STATUSES.includes(status))return toast('Invalid plan status.');
- const p=pl(id);if(!p)return;
- const prev=p.status||'DRAFT';
- p.status=status;
- if(p._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  try{
-   await apiCall('/content-plans/'+p._id+'/status',{method:'PATCH',body:{status}});
-  }catch(err){
-   p.status=prev;
-   toast(err?.message||'Could not update plan status');
-   return view(false);
-  }
+async function togglePlatformAccountStatus(accountId,nextIsActive){
+ if(!canManagePlatforms())return toast('Only Admins and Account Managers can update platform account status.');
+ try{
+  const updated=await apiCall(`/platform-accounts/${encodeURIComponent(accountId)}/status`,{
+   method:'PATCH',
+   body:{isActive:Boolean(nextIsActive)},
+  });
+  const idx=PLAT_UI.accounts.findIndex(a=>Number(a.id)===Number(accountId));
+  if(idx>=0&&updated)PLAT_UI.accounts[idx]=updated;
+  syncGlobalPlatformsForBrand(PLAT_UI.brandName,PLAT_UI.brandId,PLAT_UI.accounts);
+  toast(nextIsActive?'Platform activated':'Platform deactivated');
+  view(false);
+ }catch(err){
+  toast(err?.message||'Could not update platform status.');
  }
- toast('Plan status updated');
- view(false);
 }
-newItem=(id,campName='')=>modal(itModal(id,campName?{campaign:campName}:{}));
-let newPlanP=function(i){const a=D.platform.rows[i].accountName;ask('New monthly content plan for '+a,[['title','Plan title *'],['year','Year * (2000–2100)','number'],['monthNum','Month * (1 to 12)','number'],['monthlyGoals','Monthly goals','textarea'],['notes','Notes','textarea']],v=>{const yr=Number(v.year),mo=Number(v.monthNum);PLANS.push({id:++IDN,brand:S.brand,platform:a,title:v.title.trim(),month:PLAN_MONTHS[mo-1]+' '+yr,year:yr,monthNum:mo,monthlyGoals:(v.monthlyGoals||'').trim(),notes:(v.notes||'').trim(),status:'DRAFT',campaigns:[],items:[]})})};
-function platformsPage(b){const E=D.platform,w=can('platform'),q=S.q.toLowerCase(),R=S.role,cc=R==='cc',am=R==='am',s=sg(b.name),ok=s.st==='forwarded'&&s.out==='approved',tf=S.itf||'all',
- pf=S.pf||(S.pf={brand:b.name,status:'all',month:'all',year:'all'}),
- brandFilter=pf.brand||b.name,
- planYears=[...new Set([2025,2026,2027,...PLANS.map(planYear)])].sort(),
- matchPlan=p=>{
-  if(brandFilter!=='all'&&p.brand!==brandFilter)return false;
-  if(pf.status!=='all'&&(p.status||'DRAFT')!==pf.status)return false;
-  if(pf.month!=='all'&&planMonthNum(p)!==Number(pf.month))return false;
-  if(pf.year!=='all'&&planYear(p)!==Number(pf.year))return false;
-  return true;
- },
- rows=E.rows.map((r,i)=>({r,i})).filter(({r})=>brandFilter==='all'?true:r.brandId===brandFilter),
- planFilterBar=`<div class="card" style="padding:14px 16px;margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end">
-  <div class="fl" style="margin:0;min-width:150px"><label>Brand</label><select aria-label="Filter plans by brand" onchange="S.pf.brand=this.value;view(false)"><option value="all" ${brandFilter==='all'?'selected':''}>All brands</option>${D.brands.rows.map(br=>`<option value="${esc(br.name)}" ${brandFilter===br.name?'selected':''}>${esc(br.name)}</option>`).join('')}</select></div>
-  <div class="fl" style="margin:0;min-width:140px"><label>Plan status</label><select aria-label="Filter plans by status" onchange="S.pf.status=this.value;view(false)"><option value="all" ${pf.status==='all'?'selected':''}>All statuses</option>${PLAN_STATUSES.map(st=>`<option value="${st}" ${pf.status===st?'selected':''}>${esc(lab(st))}</option>`).join('')}</select></div>
-  <div class="fl" style="margin:0;min-width:130px"><label>Month</label><select aria-label="Filter plans by month" onchange="S.pf.month=this.value;view(false)"><option value="all" ${pf.month==='all'?'selected':''}>All months</option>${PLAN_MONTHS.map((m,mi)=>`<option value="${mi+1}" ${String(pf.month)===String(mi+1)?'selected':''}>${mi+1} — ${m}</option>`).join('')}</select></div>
-  <div class="fl" style="margin:0;min-width:110px"><label>Year</label><select aria-label="Filter plans by year" onchange="S.pf.year=this.value;view(false)"><option value="all" ${pf.year==='all'?'selected':''}>All years</option>${planYears.map(y=>`<option value="${y}" ${String(pf.year)===String(y)?'selected':''}>${y}</option>`).join('')}</select></div>
-  <button class="btn sm t" onclick="S.pf={brand:'${esc(b.name)}',status:'all',month:'all',year:'all'};view(false)">Reset</button>
- </div>`,
- typeFilterBar=`<div class="seg" role="group" aria-label="Filter content items by type" style="width:max-content;margin:0 0 16px">${['all','POST','REEL','STORY'].map(x=>`<button class="${tf===x?'on':''}" onclick="S.itf='${x}';view(false)">${x==='all'?'All types':x}</button>`).join('')}</div>`,
- sel=(id,k,o,v)=>`<select style="border:1px solid var(--line);border-radius:10px;padding:5px 8px;background:#fff" onchange="setIt(${id},'${k}',this.value)">${o.map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(k==='status'?lab(x):x)}</option>`).join('')}</select>`,
- planH=p=>{const its=p.items.filter(i=>i.title.toLowerCase().includes(q)&&(tf==='all'||i.type===tf)),pst=p.status||'DRAFT';return `<div style="border:1px solid var(--line);border-radius:18px;padding:16px;margin-top:12px;background:var(--canvas)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><b style="font-size:16px"><a class="lk" onclick="openD({t:'plan',id:${p.id}})">${esc(p.title)}</a></b> <span class="mute">${esc(p.month)} · ${esc(p.brand)}</span> ${pill(pst)}</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${cc||am?`<select aria-label="Plan status" style="border:1px solid var(--line);border-radius:10px;padding:5px 8px;background:#fff;font-size:12px" onchange="setPlanStatus(${p.id},this.value)">${PLAN_STATUSES.map(st=>`<option value="${st}" ${pst===st?'selected':''}>${esc(lab(st))}</option>`).join('')}</select>`:''}<button class="btn sm t" onclick="openD({t:'plan',id:${p.id}})">Full plan</button>${cc&&ok?`<button class="btn sm" onclick="newCamp(${p.id})">+ Campaign</button><button class="btn sm p" onclick="newItem(${p.id})">+ Content item</button><button class="btn sm" onclick="editPlan(${p.id})">Edit plan</button><button class="btn sm dg" onclick="delPlan(${p.id})">Delete plan</button>`:''}</div></div>
- <div style="margin:10px 0">${p.campaigns.length?p.campaigns.map((c,ci)=>`<span class="tag lc" style="cursor:pointer" onclick="openD({t:'camp',p:${p.id},n:${ci}})">${esc(c.name)}</span>`).join(''):'<span class="mute">No campaigns yet.</span>'}</div>
- ${its.length?`<div class="tw"><table><thead><tr><th scope="col">Item</th><th scope="col">Type</th><th scope="col">Campaign</th><th scope="col">Date</th><th scope="col">Assigned to</th><th scope="col">Priority</th><th scope="col">Stage</th><th scope="col"></th></tr></thead><tbody>${its.map(i=>`<tr><td><a class="lk" onclick="openD({t:'item',id:${i.id}})">${esc(i.title)}</a></td><td><span class="tag">${esc(i.type)}</span></td><td>${esc(i.campaign||'—')}</td><td><span class="mono">${esc(i.date||'—')}</span></td><td>${am?sel(i.id,'assignee',['Unassigned',...EMP],i.assignee||'Unassigned'):esc(i.assignee)||'—'}</td><td>${am?sel(i.id,'priority',PR,i.priority):pill(i.priority)}</td><td>${SP(i.stage||'DRAFT')}</td><td>${cc&&ok?`<div class="ra"><button class="btn sm" onclick="editItem(${i.id})">Edit</button><button class="btn sm dg" onclick="delItem(${i.id})">Delete</button></div>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No matching content items in this plan.</p>'}</div>`};
- return (cc||am?head(E,w,'platform').replace(/<div class="note wn"><b>🔒<\/b>[\s\S]*?<\/div>/,''):head(E,w,'platform'))+(!ok&&(cc||am)?'<div class="note wn" style="align-items:center"><b>🔒</b><span style="flex:1">New plans and content items open once the client approves the strategy.</span><button class="btn sm" onclick="S.sub=\'strategy\';view(false)">Open strategy</button></div>':'')+planFilterBar+typeFilterBar+
- (rows.length?rows.map(({r,i})=>{const ps=PLANS.filter(p=>p.brand===r.brandId&&p.platform===r.accountName&&matchPlan(p)),n=ps.reduce((a,p)=>a+p.items.length,0);
- return `<div class="card" style="margin-bottom:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div style="display:flex;align-items:center"><span class="chip" style="background:var(--lilac)">${ic('link')}</span><div><h2><a class="lk" style="text-decoration:none" onclick="act('platform',${i},'view')">${esc(r.accountName)}</a></h2><div style="margin-top:4px"><span class="tag">${esc(r.platform)}</span>${pill(r.isActive)} <span class="mute">${esc(r.brandId)} · ${ps.length} plan${ps.length===1?'':'s'} · ${n} item${n===1?'':'s'}</span></div></div></div><div class="ra">${cc&&ok?`<button class="btn sm p" onclick="newPlanP(${i})">+ New plan</button>`:''}<button class="btn sm t" onclick="act('platform',${i},'view')">View</button>${w?`<button class="btn sm" onclick="act('platform',${i},'edit')">Edit</button><button class="btn sm dg" onclick="act('platform',${i},'del')">Delete</button>`:''}</div></div>${ps.length?ps.map(planH).join(''):'<p class="mute" style="margin:14px 0 0">No matching content plans for this platform.</p>'}</div>`}).join(''):'<div class="card empty"><span class="chip">'+ic('link')+'</span><h2>No platforms yet</h2><p class="mute">Add a social account, then build its content plans.</p></div>')}
-const FL=Object.fromEntries(Object.values(FS).flat().concat([['reference','Reference'],['toneOfVoice','Tone of voice'],['notes','Notes']]).map(f=>[f[0],f[1]]));
-function assignItemTasks(id){
- const f=fItem(id);if(!f)return;
- const [it,p]=f;
- const staff=D.users.rows.filter(u=>u.roleId!=='Client'&&u.isActive!==false).map(u=>u.fullName);
- const creators=[...new Set([...EMP,...staff])];
- const reviewers=[...new Set([MEN.am,...staff])];
- modal(`<div class="dlg"><h2>Assign creation &amp; review tasks</h2><p class="mute" style="margin:0 0 16px">Assign an owner and a reviewer for “${esc(it.title)}” (${esc(p.brand)}).</p>
-  <div class="pg">
-   <div class="fl"><label>Creation Assignee</label><select id="at-creator"><option value="">Select creator…</option>${creators.map(u=>`<option value="${esc(u)}" ${u===it.assignee?'selected':''}>${esc(u)}</option>`).join('')}</select></div>
-   <div class="fl"><label>Reviewer</label><select id="at-reviewer"><option value="">Select reviewer…</option>${reviewers.map(u=>`<option value="${esc(u)}" ${u===MEN.am?'selected':''}>${esc(u)}</option>`).join('')}</select></div>
+function confirmDeletePlatformAccount(accountId){
+ if(!canManagePlatforms())return toast('Only Admins and Account Managers can delete platform accounts.');
+ const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(accountId));
+ if(!acc)return;
+ modal(`<div class="dlg">
+  <h2>Delete “${esc(acc.accountName)}”?</h2>
+  <p class="mute">This permanently removes the ${esc(formatPlatformLabel(acc.platform))} account from ${esc(PLAT_UI.brandName)}. Accounts with existing monthly content plans cannot be deleted.</p>
+  <div id="del-plat-err" class="note er" style="display:none;margin:12px 0"></div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Keep it</button>
+   <button class="btn p" id="del-plat-btn" style="background:var(--et);border-color:var(--et)" onclick="doDeletePlatformAccount(${Number(acc.id)})">Delete platform</button>
   </div>
-  <div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="saveItemTasks(${id})">Assign tasks</button></div>
+ </div>`);
+}
+async function doDeletePlatformAccount(accountId){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ const btn=$('#del-plat-btn');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Deleting…'}
+ try{
+  await apiCall(`/platform-accounts/${encodeURIComponent(accountId)}`,{method:'DELETE'});
+  PLAT_UI.accounts=PLAT_UI.accounts.filter(a=>Number(a.id)!==Number(accountId));
+  syncGlobalPlatformsForBrand(PLAT_UI.brandName,PLAT_UI.brandId,PLAT_UI.accounts);
+  if(Number(PLAT_UI.selectedAccountId)===Number(accountId)){
+   PLAT_UI.selectedAccountId=PLAT_UI.accounts[0]?Number(PLAT_UI.accounts[0].id):null;
+   PLAT_UI.plans=[];
+   PLAT_UI.plansLoaded=false;
+   PLAT_UI.itemsByPlanId={};
+   PLAT_UI.campaignsByPlanId={};
+  }
+  closeM();
+  toast('Platform deleted');
+  view(false);
+  if(PLAT_UI.selectedAccountId!=null){
+   await loadPlatformPlans(PLAT_UI.brandId,PLAT_UI.selectedAccountId,PLAT_UI.brandName);
+  }
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent='Delete platform'}
+  showModalBannerError('del-plat-err',err?.message||'Could not delete platform account.');
+ }
+}
+
+/* --- Monthly Content Plan Modals & Server-First Mutations --- */
+function openCreateMonthlyPlanModal(editPlanId=null){
+ if(!canManagePlans())return toast('You do not have permission to manage monthly content plans.');
+ const editing=editPlanId!=null;
+ const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+ if(!acc)return toast('Select a platform first.');
+ if(!editing&&!acc.isActive)return toast('This platform account is inactive. Activate it before creating a monthly plan.');
+ const plan=editing?PLAT_UI.plans.find(p=>Number(p.id)===Number(editPlanId)):null;
+ if(editing&&!plan)return;
+ const nowDate=new Date();
+ const defaultMonth=plan?Number(plan.month):(nowDate.getMonth()+1);
+ const defaultYear=plan?Number(plan.year):nowDate.getFullYear();
+ modal(`<div class="dlg">
+  <h2>${editing?'Edit Monthly Content Plan':'Create Monthly Content Plan'}</h2>
+  <p class="mute" style="margin:0 0 16px">${esc(PLAT_UI.brandName)} · ${esc(formatPlatformLabel(acc.platform))} (${esc(acc.accountName)})</p>
+  <div id="plan-modal-err" class="note er" style="display:none;margin:0 0 14px"></div>
+  <div class="pg">
+   <div class="fl" style="grid-column:1/-1">
+    <label>Plan title *</label>
+    <input id="mp-title" maxlength="200" value="${esc(plan?.title||'')}" placeholder="e.g. ${esc(PLAN_MONTHS_FULL[defaultMonth-1])} ${defaultYear} Content Plan">
+   </div>
+   <div class="fl">
+    <label>Month *</label>
+    <select id="mp-month">
+     ${PLAN_MONTHS_FULL.map((m,idx)=>`<option value="${idx+1}" ${defaultMonth===idx+1?'selected':''}>${idx+1} — ${m}</option>`).join('')}
+    </select>
+   </div>
+   <div class="fl">
+    <label>Year *</label>
+    <input id="mp-year" type="number" min="2000" max="2100" value="${defaultYear}">
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label>Monthly goals</label>
+    <textarea id="mp-goals" placeholder="Key objectives for this month…">${esc(plan?.monthlyGoals||'')}</textarea>
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label>Notes</label>
+    <textarea id="mp-notes" placeholder="Additional planning notes…">${esc(plan?.notes||'')}</textarea>
+   </div>
+  </div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Cancel</button>
+   <button class="btn p" id="mp-submit" onclick="submitMonthlyPlanModal(${editing?Number(plan.id):'null'})">${editing?'Save plan':'Create Monthly Plan'}</button>
+  </div>
+ </div>`);
+}
+async function submitMonthlyPlanModal(editPlanId=null){
+ if(!canManagePlans())return toast('You do not have permission to manage monthly content plans.');
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ clearDlgErrs(dlg);
+ const errBox=document.getElementById('plan-modal-err');
+ if(errBox)errBox.style.display='none';
+ const title=($('#mp-title')?.value||'').trim();
+ const month=Number($('#mp-month')?.value);
+ const year=Number($('#mp-year')?.value);
+ const monthlyGoals=($('#mp-goals')?.value||'').trim();
+ const notes=($('#mp-notes')?.value||'').trim();
+ let bad=false;
+ if(!title){setDlgErr(dlg,$('#mp-title'),'Plan title is required.');bad=true}
+ else if(title.length>200){setDlgErr(dlg,$('#mp-title'),'Plan title must be 200 characters or fewer.');bad=true}
+ if(!Number.isInteger(month)||month<1||month>12){setDlgErr(dlg,$('#mp-month'),'Month must be between 1 and 12.');bad=true}
+ if(!Number.isInteger(year)||year<2000||year>2100){setDlgErr(dlg,$('#mp-year'),'Year must be between 2000 and 2100.');bad=true}
+ if(bad)return;
+ const btn=$('#mp-submit');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent=editPlanId!=null?'Saving…':'Creating…'}
+ try{
+  if(editPlanId!=null){
+   const updated=await apiCall(`/content-plans/${encodeURIComponent(editPlanId)}`,{
+    method:'PATCH',
+    body:{title,year,month,monthlyGoals:monthlyGoals||null,notes:notes||null},
+   });
+   const idx=PLAT_UI.plans.findIndex(p=>Number(p.id)===Number(editPlanId));
+   if(idx>=0&&updated)PLAT_UI.plans[idx]=updated;
+   PLAT_UI.plans.sort((a,b)=>(Number(b.year)-Number(a.year))||(Number(b.month)-Number(a.month)));
+   const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+   if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+   closeM();
+   toast('Monthly plan updated');
+   view(false);
+  }else{
+   const created=await apiCall('/content-plans',{
+    method:'POST',
+    body:{
+     brandId:Number(PLAT_UI.brandId),
+     platformAccountId:Number(PLAT_UI.selectedAccountId),
+     title,
+     year,
+     month,
+     monthlyGoals:monthlyGoals||null,
+     notes:notes||null,
+    },
+   });
+   if(created?.id){
+    PLAT_UI.plans=[created,...PLAT_UI.plans];
+    PLAT_UI.plans.sort((a,b)=>(Number(b.year)-Number(a.year))||(Number(b.month)-Number(a.month)));
+    PLAT_UI.itemsByPlanId[created.id]=[];
+    PLAT_UI.campaignsByPlanId[created.id]=[];
+    const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+    if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+   }
+   closeM();
+   toast('Monthly content plan created');
+   view(false);
+  }
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent=editPlanId!=null?'Save plan':'Create Monthly Plan'}
+  showModalBannerError('plan-modal-err',err?.message||'Could not save monthly content plan.');
+ }
+}
+async function transitionMonthlyPlanStatus(planId,nextStatus){
+ const plan=PLAT_UI.plans.find(p=>Number(p.id)===Number(planId));
+ if(!plan)return;
+ const allowed=allowedNextPlanStatuses(plan.status,S.role);
+ if(!allowed.includes(nextStatus))return toast(`Cannot transition plan from ${plan.status} to ${nextStatus}.`);
+ try{
+  const updated=await apiCall(`/content-plans/${encodeURIComponent(planId)}/status`,{
+   method:'PATCH',
+   body:{status:nextStatus},
+  });
+  const idx=PLAT_UI.plans.findIndex(p=>Number(p.id)===Number(planId));
+  if(idx>=0&&updated)PLAT_UI.plans[idx]=updated;
+  const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+  if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+  toast(`Plan status updated to ${lab(nextStatus)}`);
+  view(false);
+ }catch(err){
+  toast(err?.message||'Could not update plan status.');
+ }
+}
+function confirmDeleteMonthlyPlan(planId){
+ if(!canManagePlans())return toast('You do not have permission to delete this plan.');
+ const plan=PLAT_UI.plans.find(p=>Number(p.id)===Number(planId));
+ if(!plan)return;
+ const itemCount=(PLAT_UI.itemsByPlanId[plan.id]||[]).length;
+ const warn=itemCount?`<div class="note wn" role="alert" style="margin:12px 0"><b>⚠</b><span>This plan contains ${itemCount} content item${itemCount===1?'':'s'}. Deleting it will permanently remove them.</span></div>`:'';
+ modal(`<div class="dlg">
+  <h2>Delete “${esc(plan.title)}”?</h2>
+  ${warn}
+  <p class="mute">This can’t be undone.</p>
+  <div id="del-plan-err" class="note er" style="display:none;margin:12px 0"></div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Keep it</button>
+   <button class="btn p" id="del-plan-btn" style="background:var(--et);border-color:var(--et)" onclick="doDeleteMonthlyPlan(${Number(plan.id)})">Delete plan</button>
+  </div>
+ </div>`);
+}
+async function doDeleteMonthlyPlan(planId){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ const btn=$('#del-plan-btn');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Deleting…'}
+ try{
+  await apiCall(`/content-plans/${encodeURIComponent(planId)}`,{method:'DELETE'});
+  PLAT_UI.plans=PLAT_UI.plans.filter(p=>Number(p.id)!==Number(planId));
+  delete PLAT_UI.itemsByPlanId[planId];
+  delete PLAT_UI.campaignsByPlanId[planId];
+  const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+  if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+  closeM();
+  toast('Monthly content plan deleted');
+  view(false);
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent='Delete plan'}
+  showModalBannerError('del-plan-err',err?.message||'Could not delete monthly content plan.');
+ }
+}
+
+/* --- Content Item Modals & Server-First Mutations (Backend-aligned fields only) --- */
+function normalizeIsoDateString(raw){
+ const s=String(raw||'').trim();
+ if(!s)return '';
+ const isoMatch=/^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+ if(isoMatch){
+  const y=Number(isoMatch[1]),m=Number(isoMatch[2]),d=Number(isoMatch[3]);
+  const dt=new Date(Date.UTC(y,m-1,d));
+  if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===m&&dt.getUTCDate()===d){
+   return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+  return '';
+ }
+ const dmyMatch=/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(s);
+ if(dmyMatch){
+  const d=Number(dmyMatch[1]),m=Number(dmyMatch[2]),y=Number(dmyMatch[3]);
+  const dt=new Date(Date.UTC(y,m-1,d));
+  if(dt.getUTCFullYear()===y&&dt.getUTCMonth()+1===m&&dt.getUTCDate()===d){
+   return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  }
+  return '';
+ }
+ return '';
+}
+function openContentItemModal(planId,editItemId=null){
+ if(!canManageItems())return toast('Only Content Creators can create or edit content items.');
+ const plan=PLAT_UI.plans.find(p=>Number(p.id)===Number(planId))||pl(planId);
+ if(!plan)return;
+ const editing=editItemId!=null;
+ const list=PLAT_UI.itemsByPlanId[planId]||[];
+ const item=editing?(list.find(x=>Number(x.id)===Number(editItemId))||fItem(editItemId)?.[0]):null;
+ if(editing&&!item)return;
+ const camps=PLAT_UI.campaignsByPlanId[planId]||[];
+ const curType=CONTENT_TYPES.includes(String(item?.type||'').toUpperCase())?String(item.type).toUpperCase():'POST';
+ const pYr=planYear(plan);
+ const pMo=planMonthNum(plan);
+ const rawExistingDate=item?.scheduledDate||item?.date||'';
+ const defaultDate=normalizeIsoDateString(rawExistingDate)||`${pYr}-${String(pMo).padStart(2,'0')}-01`;
+ modal(`<div class="dlg">
+  <h2>${editing?'Edit Content Item':'Add Content Item'}</h2>
+  <p class="mute" style="margin:0 0 16px">${esc(plan.title)} · Supported types: POST, REEL, STORY.</p>
+  <div id="item-modal-err" class="note er" style="display:none;margin:0 0 14px"></div>
+  <div class="pg">
+   <div class="fl" style="grid-column:1/-1">
+    <label>Title *</label>
+    <input id="ci-title" maxlength="200" value="${esc(item?.title||'')}" placeholder="e.g. Product Launch Reel">
+   </div>
+   <div class="fl">
+    <label>Content type *</label>
+    <select id="ci-type">
+     ${CONTENT_TYPES.map(t=>`<option value="${t}" ${curType===t?'selected':''}>${t}</option>`).join('')}
+    </select>
+   </div>
+   <div class="fl">
+    <label>Scheduled date *</label>
+    <input id="ci-date" type="date" value="${esc(defaultDate)}">
+   </div>
+   ${camps.length?`<div class="fl" style="grid-column:1/-1">
+    <label>Campaign (optional)</label>
+    <select id="ci-campaign">
+     <option value="">None</option>
+     ${camps.map(c=>`<option value="${Number(c.id)}" ${Number(item?.campaignId)===Number(c.id)?'selected':''}>${esc(c.name)}</option>`).join('')}
+    </select>
+   </div>`:''}
+   <div class="fl">
+    <label>Reference</label>
+    <input id="ci-ref" maxlength="5000" value="${esc(item?.reference||'')}" placeholder="Reference link or idea">
+   </div>
+   <div class="fl">
+    <label>Tone of voice</label>
+    <input id="ci-tov" maxlength="5000" value="${esc(item?.toneOfVoice||'')}" placeholder="e.g. Warm, expert">
+   </div>
+   ${editing?`<div class="fl" style="grid-column:1/-1">
+    <label>Material URL (optional, http:// or https://)</label>
+    <input id="ci-mat" type="url" maxlength="2000" value="${esc(item?.materialUrl||'')}" placeholder="https://drive.google.com/...">
+   </div>`:''}
+   <div class="fl" style="grid-column:1/-1">
+    <label>Caption</label>
+    <textarea id="ci-caption" maxlength="10000" placeholder="Write the post/reel/story caption…">${esc(item?.caption||'')}</textarea>
+   </div>
+   <div class="fl" style="grid-column:1/-1">
+    <label>Notes</label>
+    <textarea id="ci-notes" maxlength="5000" placeholder="Production or publishing notes…">${esc(item?.notes||'')}</textarea>
+   </div>
+  </div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Cancel</button>
+   <button class="btn p" id="ci-submit" onclick="submitContentItemModal(${Number(planId)},${editing?Number(item.id):'null'})">${editing?'Save item':'Add Content Item'}</button>
+  </div>
+ </div>`);
+}
+async function submitContentItemModal(planId,editItemId=null){
+ if(!canManageItems())return toast('Only Content Creators can create or edit content items.');
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ clearDlgErrs(dlg);
+ const errBox=document.getElementById('item-modal-err');
+ if(errBox)errBox.style.display='none';
+ const title=($('#ci-title')?.value||'').trim();
+ const type=($('#ci-type')?.value||'').trim().toUpperCase();
+ const rawDate=($('#ci-date')?.value||'').trim();
+ const scheduledDate=normalizeIsoDateString(rawDate);
+ const campVal=($('#ci-campaign')?.value||'').trim();
+ const reference=($('#ci-ref')?.value||'').trim();
+ const toneOfVoice=($('#ci-tov')?.value||'').trim();
+ const caption=($('#ci-caption')?.value||'').trim();
+ const notes=($('#ci-notes')?.value||'').trim();
+ const materialUrl=editItemId!=null?($('#ci-mat')?.value||'').trim():'';
+ const parsedPlanId=Number(planId);
+ let bad=false;
+ if(!Number.isSafeInteger(parsedPlanId)||parsedPlanId<=0){
+  showModalBannerError('item-modal-err','Invalid content plan ID. Please reload the page.');
+  return;
+ }
+ if(!title){setDlgErr(dlg,$('#ci-title'),'Title is required.');bad=true}
+ if(!CONTENT_TYPES.includes(type)){setDlgErr(dlg,$('#ci-type'),'Type must be POST, REEL, or STORY.');bad=true}
+ if(!rawDate){setDlgErr(dlg,$('#ci-date'),'Scheduled date is required.');bad=true}
+ else if(!scheduledDate){setDlgErr(dlg,$('#ci-date'),'Enter a valid date in YYYY-MM-DD format.');bad=true}
+ if(editItemId!=null&&materialUrl&&!isValidHttpUrl(materialUrl)){
+  setDlgErr(dlg,$('#ci-mat'),'Material URL must be a valid http:// or https:// URL.');
+  bad=true;
+ }
+ if(bad)return;
+ const btn=$('#ci-submit');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent=editItemId!=null?'Saving…':'Adding…'}
+ try{
+  if(editItemId!=null){
+   const patchBody={
+    campaignId:campVal?Number(campVal):null,
+    scheduledDate,
+    type,
+    title,
+    reference:reference||null,
+    materialUrl:materialUrl||null,
+    toneOfVoice:toneOfVoice||null,
+    caption:caption||null,
+    notes:notes||null,
+   };
+   const updated=await apiCall(`/content-items/${encodeURIComponent(editItemId)}`,{
+    method:'PATCH',
+    body:patchBody,
+   });
+   const arr=PLAT_UI.itemsByPlanId[planId]||[];
+   const idx=arr.findIndex(x=>Number(x.id)===Number(editItemId));
+   if(idx>=0&&updated)arr[idx]=updated;
+   PLAT_UI.itemsByPlanId[planId]=arr;
+  }else{
+   const postBody={
+    contentPlanId:Number(planId),
+    campaignId:campVal?Number(campVal):null,
+    scheduledDate,
+    type,
+    title,
+    reference:reference||null,
+    toneOfVoice:toneOfVoice||null,
+    caption:caption||null,
+    notes:notes||null,
+   };
+   const created=await apiCall('/content-items',{
+    method:'POST',
+    body:postBody,
+   });
+   if(created?.id){
+    const arr=PLAT_UI.itemsByPlanId[planId]||[];
+    arr.push(created);
+    arr.sort((a,b)=>String(a.scheduledDate||'').localeCompare(String(b.scheduledDate||'')));
+    PLAT_UI.itemsByPlanId[planId]=arr;
+   }
+  }
+  const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+  if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+  closeM();
+  toast(editItemId!=null?'Content item updated':'Content item added');
+  view(false);
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent=editItemId!=null?'Save item':'Add Content Item'}
+  showModalBannerError('item-modal-err',err?.message||'Could not save content item.');
+ }
+}
+function confirmDeleteContentItem(planId,itemId){
+ if(!canManageItems())return toast('Only Content Creators can delete content items.');
+ const item=(PLAT_UI.itemsByPlanId[planId]||[]).find(x=>Number(x.id)===Number(itemId));
+ modal(`<div class="dlg">
+  <h2>Delete “${esc(item?.title||'this content item')}”?</h2>
+  <p class="mute">This can’t be undone.</p>
+  <div id="del-item-err" class="note er" style="display:none;margin:12px 0"></div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Keep it</button>
+   <button class="btn p" id="del-item-btn" style="background:var(--et);border-color:var(--et)" onclick="doDeleteContentItem(${Number(planId)},${Number(itemId)})">Delete item</button>
+  </div>
+ </div>`);
+}
+async function doDeleteContentItem(planId,itemId){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ const btn=$('#del-item-btn');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Deleting…'}
+ try{
+  await apiCall(`/content-items/${encodeURIComponent(itemId)}`,{method:'DELETE'});
+  PLAT_UI.itemsByPlanId[planId]=(PLAT_UI.itemsByPlanId[planId]||[]).filter(x=>Number(x.id)!==Number(itemId));
+  const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
+  if(acc)syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
+  closeM();
+  toast('Content item deleted');
+  view(false);
+ }catch(err){
+  dlg._busy=false;
+  if(btn){btn.disabled=false;btn.textContent='Delete item'}
+  showModalBannerError('del-item-err',err?.message||'Could not delete content item.');
+ }
+}
+
+/* Legacy hooks kept aligned for planDet / itemDet detail views */
+function itModal(pid,v,eid){openContentItemModal(pid,eid??null);return ''}
+function itType(){}
+let itSave=function(pid,eid){submitContentItemModal(pid,eid??null)};
+function editItem(id){const f=fItem(id);if(f)openContentItemModal(f[1].id,id)}
+const cfm=(t,js)=>modal(`<div class="dlg"><h2>${t}</h2><p class="mute">This can’t be undone.</p><div class="ft"><button class="btn" onclick="closeM()">Keep it</button><button class="btn p" style="background:var(--et);border-color:var(--et)" onclick="${js}">Delete</button></div></div>`);
+function doDelItem(id){
+ if(!canManageItems())return toast('Only the Content Creator can edit or delete content items.');
+ const found=fItem(id);
+ const item=found?.[0];
+ const plan=found?.[1];
+ if(item?._id&&isLiveApi()){
+  apiCall('/content-items/'+item._id,{method:'DELETE'}).then(()=>{
+   PLANS.forEach(p=>{p.items=p.items.filter(i=>i.id!==id)});
+   if(plan&&PLAT_UI.itemsByPlanId[plan.id]){
+    PLAT_UI.itemsByPlanId[plan.id]=PLAT_UI.itemsByPlanId[plan.id].filter(x=>Number(x.id)!==Number(item._id));
+   }
+   closeM();toast('Deleted');S.det=null;view(false);
+  }).catch(err=>{toast(err?.message||'Could not delete content item.')});
+  return;
+ }
+ PLANS.forEach(p=>{p.items=p.items.filter(i=>i.id!==id)});
+ closeM();toast('Deleted');S.det=null;view(false);
+}
+const delItem=id=>{if(!canManageItems())return toast('Only the Content Creator can edit or delete content items.');cfm('Delete this content item?',`doDelItem(${id})`)};
+function planYear(p){if(p?.year)return Number(p.year);const m=/\b(20\d{2})\b/.exec(String(p?.month||''));return m?Number(m[1]):new Date().getFullYear()}
+function planMonthNum(p){if(p?.monthNum)return Number(p.monthNum);if(typeof p?.month==='number')return Number(p.month);const txt=String(p?.month||'');const idx=PLAN_MONTHS.findIndex(m=>txt.toLowerCase().includes(m.toLowerCase()));return idx>=0?idx+1:1}
+function doDelPlan(id){doDeleteMonthlyPlan(id)}
+function delPlan(id){confirmDeleteMonthlyPlan(id)}
+function editPlan(id){openCreateMonthlyPlanModal(id)}
+async function saveEditPlan(id){return submitMonthlyPlanModal(id)}
+async function setPlanStatus(id,status){return transitionMonthlyPlanStatus(id,status)}
+newItem=id=>openContentItemModal(id,null);
+let newPlanP=function(){openCreateMonthlyPlanModal(null)};
+
+function platformsPage(b){
+ const brandServerId=b._id||API_CACHE.brandsByName[b.name]||null;
+ if(PLAT_UI.brandName!==b.name||Number(PLAT_UI.brandId)!==Number(brandServerId)){
+  PLAT_UI.brandName=b.name;
+  PLAT_UI.brandId=brandServerId;
+  PLAT_UI.accounts=[];
+  PLAT_UI.accountsLoaded=false;
+  PLAT_UI.accountsLoading=false;
+  PLAT_UI.accountsError='';
+  PLAT_UI.plans=[];
+  PLAT_UI.plansLoaded=false;
+  PLAT_UI.plansLoading=false;
+  PLAT_UI.plansError='';
+  PLAT_UI.itemsByPlanId={};
+  PLAT_UI.campaignsByPlanId={};
+  const preselected=PLAT_UI.selectedAccountId;
+  PLAT_UI.selectedAccountId=null;
+  loadBrandPlatforms(b,preselected);
+ }else if(!PLAT_UI.accountsLoaded&&!PLAT_UI.accountsLoading){
+  loadBrandPlatforms(b,PLAT_UI.selectedAccountId);
+ }
+
+ const canAddPlat=canAddPlatform();
+ const canPlat=canManagePlatforms();
+ const canPlan=canManagePlans();
+ const canItem=canManageItems();
+ const canAssign=canAssignItems();
+ const q=(S.q||'').trim().toLowerCase();
+ const tf=S.itf||'all';
+ const accounts=PLAT_UI.accounts;
+
+ // Count occurrences per platform name so duplicate platforms show handle disambiguation
+ const platCounts={};
+ accounts.forEach(a=>{const k=String(a.platform||'').toUpperCase();platCounts[k]=(platCounts[k]||0)+1});
+
+ const selectedAcc=accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId))||null;
+
+ const headerHtml=`<div class="ph">
+  <div>
+   <span class="eb">${esc(ROLES[S.role])} · ${esc(b.name)}</span>
+   <h1>Social Media Platforms</h1>
+   <p>Manage ${esc(b.name)}’s connected social platforms, monthly content plans, and content items.</p>
+  </div>
+ </div>`;
+
+ if(PLAT_UI.accountsLoading&&!PLAT_UI.accountsLoaded){
+  return headerHtml+`<div class="card"><div class="sk" style="width:45%"></div><div class="sk" style="width:80%"></div></div>`;
+ }
+
+ if(PLAT_UI.accountsError&&!accounts.length){
+  return headerHtml+`<div class="note er"><b>!</b><span>${esc(PLAT_UI.accountsError)}</span></div>`;
+ }
+
+ if(!accounts.length){
+  return headerHtml+`<div class="card empty">
+   <span class="chip" style="background:var(--lilac)">${ic('link')}</span>
+   <h2>No platforms connected yet</h2>
+   <p class="mute">${canAddPlat?`Connect ${esc(b.name)}’s first social media platform to start creating monthly content plans.`:`No social platforms have been connected for ${esc(b.name)} yet.`}</p>
+   ${canAddPlat?`<button class="btn p" onclick="openAddPlatformModal()">+ Add Platform</button>`:''}
+  </div>`;
+ }
+
+ const selectorBar=`<div class="plat-bar">
+  <div class="plat-tabs" role="tablist" aria-label="Connected social platforms for ${esc(b.name)}">
+   ${accounts.map(acc=>{
+    const isSelected=selectedAcc&&Number(acc.id)===Number(selectedAcc.id);
+    const up=String(acc.platform||'').toUpperCase();
+    const showHandle=platCounts[up]>1;
+    return `<button type="button" role="tab" aria-selected="${isSelected?'true':'false'}" class="plat-tab${isSelected?' on':''}${!acc.isActive?' is-inactive':''}" onclick="selectPlatformAccount(${Number(acc.id)})">
+     <span>${esc(formatPlatformLabel(acc.platform))}</span>
+     ${showHandle?`<small>${esc(acc.accountName)}</small>`:''}
+     ${!acc.isActive?`<span class="plat-tab__badge">Inactive</span>`:''}
+    </button>`;
+   }).join('')}
+  </div>
+  ${canAddPlat?`<button type="button" class="btn p plat-add-btn" onclick="openAddPlatformModal()">+ Add Platform</button>`:''}
+ </div>`;
+
+ let bodyHtml='';
+ if(selectedAcc){
+  const safeAccUrl=safeUrl(selectedAcc.accountUrl);
+  const platformSummary=`<div class="card plat-summary">
+   <div class="plat-summary__info">
+    <span class="chip" style="background:var(--lilac);margin:0">${ic('link')}</span>
+    <div>
+     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <h2 style="margin:0">${esc(formatPlatformLabel(selectedAcc.platform))}</h2>
+      ${pill(selectedAcc.isActive)}
+     </div>
+     <div class="mute" style="font-size:13px;margin-top:3px">
+      <b>${esc(selectedAcc.accountName)}</b>
+      ${safeAccUrl?` · <a class="lk" href="${esc(safeAccUrl)}" target="_blank" rel="noopener noreferrer">${esc(selectedAcc.accountUrl)}</a>`:''}
+     </div>
+    </div>
+   </div>
+   ${canPlat?`<div class="ra">
+    <button type="button" class="btn sm" onclick="openAddPlatformModal(${Number(selectedAcc.id)})">Edit</button>
+    <button type="button" class="btn sm" onclick="togglePlatformAccountStatus(${Number(selectedAcc.id)},${!selectedAcc.isActive})">${selectedAcc.isActive?'Deactivate':'Activate'}</button>
+    <button type="button" class="btn sm dg" onclick="confirmDeletePlatformAccount(${Number(selectedAcc.id)})">Delete</button>
+   </div>`:''}
+  </div>`;
+
+  const inactiveNotice=!selectedAcc.isActive?`<div class="note wn" style="margin-bottom:14px"><b>ⓘ</b><span>This platform account is inactive. Activate it before creating a new monthly content plan.</span></div>`:'';
+
+  const plansHeader=`<div class="plat-plans-head">
+   <div>
+    <h2 style="margin:0">Monthly Content Plans</h2>
+    <p class="mute" style="margin:2px 0 0;font-size:13px">${esc(formatPlatformLabel(selectedAcc.platform))} (${esc(selectedAcc.accountName)}) · ${PLAT_UI.plans.length} plan${PLAT_UI.plans.length===1?'':'s'}</p>
+   </div>
+   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="Filter content items by type" style="width:max-content">
+     ${['all',...CONTENT_TYPES].map(x=>`<button type="button" class="${tf===x?'on':''}" onclick="S.itf='${x}';view(false)">${x==='all'?'All types':x}</button>`).join('')}
+    </div>
+    ${canPlan?`<button type="button" class="btn p" ${!selectedAcc.isActive?'disabled title="Activate platform first"':''} onclick="openCreateMonthlyPlanModal()">+ Create Monthly Plan</button>`:''}
+   </div>
+  </div>`;
+
+  let plansContent='';
+  if(PLAT_UI.plansLoading&&!PLAT_UI.plansLoaded){
+   plansContent=`<div class="card"><div class="sk" style="width:35%"></div><div class="sk" style="width:90%"></div></div>`;
+  }else if(PLAT_UI.plansError){
+   plansContent=`<div class="note er"><b>!</b><span>${esc(PLAT_UI.plansError)}</span></div>`;
+  }else if(!PLAT_UI.plans.length){
+   plansContent=`<div class="card empty">
+    <span class="chip">${ic('cal')}</span>
+    <h2>No monthly content plans yet</h2>
+    <p class="mute">${canPlan&&selectedAcc.isActive?`Create the first monthly content plan for ${esc(selectedAcc.accountName)}.`:`No monthly content plans have been created for ${esc(selectedAcc.accountName)} yet.`}</p>
+    ${canPlan&&selectedAcc.isActive?`<button type="button" class="btn p" onclick="openCreateMonthlyPlanModal()">+ Create Monthly Plan</button>`:''}
+   </div>`;
+  }else{
+   plansContent=PLAT_UI.plans.map(plan=>{
+    const monthName=PLAN_MONTHS_FULL[(Number(plan.month)||1)-1]||`Month ${plan.month}`;
+    const rawItems=PLAT_UI.itemsByPlanId[plan.id]||[];
+    const filteredItems=rawItems.filter(it=>{
+     const tUp=String(it.type||'').toUpperCase();
+     if(tf!=='all'&&tUp!==tf)return false;
+     if(q&&!`${it.title||''} ${it.type||''} ${it.caption||''} ${it.notes||''}`.toLowerCase().includes(q))return false;
+     return true;
+    });
+    const nextStatuses=allowedNextPlanStatuses(plan.status,S.role);
+    return `<div class="card plat-plan-card">
+     <div class="plat-plan-head">
+      <div>
+       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="tag lc">${esc(monthName)} ${esc(plan.year)}</span>
+        ${pill(plan.status||'DRAFT')}
+        <span class="mute" style="font-size:12px">${rawItems.length} item${rawItems.length===1?'':'s'}</span>
+       </div>
+       <h3 style="margin:8px 0 2px;font-size:18px"><a class="lk" onclick="openD({t:'plan',id:${Number(plan.id)}})">${esc(plan.title)}</a></h3>
+       ${plan.monthlyGoals?`<p class="mute" style="margin:4px 0 0;font-size:13px"><b>Goals:</b> ${esc(plan.monthlyGoals)}</p>`:''}
+       ${plan.notes?`<p class="mute" style="margin:4px 0 0;font-size:13px"><b>Notes:</b> ${esc(plan.notes)}</p>`:''}
+      </div>
+      <div class="ra" style="align-items:center;flex-wrap:wrap">
+       ${nextStatuses.map(ns=>`<button type="button" class="btn sm ${ns==='APPROVED'?'p':ns==='NEEDS_CHANGES'?'dg':''}" onclick="transitionMonthlyPlanStatus(${Number(plan.id)},'${ns}')">${esc(planStatusActionLabel(ns))}</button>`).join('')}
+       ${canPlan?`<button type="button" class="btn sm" onclick="openCreateMonthlyPlanModal(${Number(plan.id)})">Edit plan</button><button type="button" class="btn sm dg" onclick="confirmDeleteMonthlyPlan(${Number(plan.id)})">Delete</button>`:''}
+      </div>
+     </div>
+     <div class="plat-items-head">
+      <b>Content Items (${filteredItems.length}${filteredItems.length!==rawItems.length?` of ${rawItems.length}`:''})</b>
+      ${canItem?`<button type="button" class="btn sm p" onclick="openContentItemModal(${Number(plan.id)})">+ Add Content Item</button>`:''}
+     </div>
+     ${PLAT_UI.itemsLoading&&!rawItems.length?`<div class="sk" style="width:70%"></div>`:filteredItems.length?`<div class="tw"><table>
+      <thead><tr>
+       <th scope="col">Scheduled</th>
+       <th scope="col">Type</th>
+       <th scope="col">Title</th>
+       <th scope="col">Caption / Tone</th>
+       <th scope="col">Assignment</th>
+       <th scope="col">Review</th>
+       <th scope="col">Publishing</th>
+       ${(canItem||canAssign)?'<th scope="col"></th>':''}
+      </tr></thead>
+      <tbody>${filteredItems.map(it=>{
+       const assignInfo=getItemAssignmentInfo(it);
+       return `<tr>
+       <td><span class="mono">${esc(formatShortDate(it.scheduledDate))}</span></td>
+       <td><span class="tag">${esc(String(it.type||'POST').toUpperCase())}</span></td>
+       <td><b><a class="lk" onclick="openD({t:'item',id:${Number(it.id)}})">${esc(it.title)}</a></b>${it.campaign?.name?`<div class="mute" style="font-size:11px">${esc(it.campaign.name)}</div>`:''}</td>
+       <td class="mute" style="max-width:240px;font-size:12px">${esc(it.caption||it.toneOfVoice||'—')}</td>
+       <td>
+        <div class="plat-assign-summary">
+         <div><span class="mute">Production:</span> <b>${esc(assignInfo.productionName)}</b></div>
+         <div><span class="mute">Reviewer:</span> <b>${esc(assignInfo.reviewerName)}</b></div>
+        </div>
+       </td>
+       <td>${pill(it.clientReviewStatus||'NOT_READY')}</td>
+       <td>${pill(it.publishStatus||'NOT_PUBLISHED')}</td>
+       ${(canItem||canAssign)?`<td><div class="ra">${canAssign?`<button type="button" class="btn sm" onclick="assignItemTasks(${Number(it.id)})">Assign to</button>`:''}${canItem?`<button type="button" class="btn sm" onclick="openContentItemModal(${Number(plan.id)},${Number(it.id)})">Edit</button><button type="button" class="btn sm dg" onclick="confirmDeleteContentItem(${Number(plan.id)},${Number(it.id)})">Delete</button>`:''}</div></td>`:''}
+      </tr>`;
+      }).join('')}</tbody>
+     </table></div>`:`<p class="mute" style="margin:6px 0 0;font-size:13px">${rawItems.length?'No content items match the selected filter.':'No content items in this monthly plan yet.'}</p>`}
+    </div>`;
+   }).join('');
+  }
+  bodyHtml=platformSummary+inactiveNotice+plansHeader+plansContent;
+ }
+
+ return headerHtml+selectorBar+bodyHtml;
+}
+const FL={reference:'Reference',toneOfVoice:'Tone of voice',caption:'Caption',notes:'Notes'};
+function resolveItemAndBrand(itemId){
+ const numId=Number(itemId);
+ for(const plan of (PLAT_UI.plans||[])){
+  const list=PLAT_UI.itemsByPlanId[plan.id]||[];
+  const hit=list.find(x=>Number(x.id)===numId);
+  if(hit)return {item:hit,plan,brandName:PLAT_UI.brandName||plan.brand?.name||S.brand||'',brandId:PLAT_UI.brandId||plan.brandId||null};
+ }
+ const f=fItem(numId);
+ if(f){
+  const [it,p]=f;
+  return {item:it,plan:p,brandName:p.brand||PLAT_UI.brandName||S.brand||'',brandId:p.brandId||PLAT_UI.brandId||null};
+ }
+ return null;
+}
+function assignItemTasks(id){
+ if(!canAssignItems())return toast('Only Admins and Account Managers can assign content items.');
+ const ctx=resolveItemAndBrand(id);
+ if(!ctx)return;
+ const {item,brandName,brandId}=ctx;
+ const bRec=getBrandRecord(brandId||brandName);
+ const teamName=bRec?.teamId&&bRec.teamId!=='—'?bRec.teamId:'';
+ const teamMembers=getBrandTeamMembers(bRec||brandId||brandName);
+ const assignInfo=getItemAssignmentInfo(item);
+ const isSelectedMember=(m,targetId,targetName)=>{
+  if(targetId&&m.id&&Number(m.id)===Number(targetId))return true;
+  if(targetName&&targetName!=='Unassigned'&&String(m.fullName).toLowerCase()===String(targetName).toLowerCase())return true;
+  return false;
+ };
+ modal(`<div class="dlg">
+  <h2>Assign Content Item</h2>
+  <p class="mute" style="margin:0 0 16px">“${esc(item.title)}” · ${esc(brandName)}${teamName?` (${esc(teamName)})`:''}</p>
+  <div id="assign-modal-err" class="note er" style="display:none;margin:0 0 14px"></div>
+  ${!teamMembers.length?`<div class="note wn" style="margin:0 0 14px"><b>ⓘ</b><span>No active team members found for ${esc(teamName||brandName)}. Assign a team with members to this brand first.</span></div>`:''}
+  <div class="pg">
+   <div class="fl">
+    <label>Production</label>
+    <select id="at-creator">
+     <option value="">Select team member…</option>
+     ${teamMembers.map(m=>`<option value="${esc(m.id??m.fullName)}" data-name="${esc(m.fullName)}" ${isSelectedMember(m,assignInfo.productionUserId,assignInfo.productionName)?'selected':''}>${esc(m.fullName)}</option>`).join('')}
+    </select>
+   </div>
+   <div class="fl">
+    <label>Reviewer</label>
+    <select id="at-reviewer">
+     <option value="">Select team member…</option>
+     ${teamMembers.map(m=>`<option value="${esc(m.id??m.fullName)}" data-name="${esc(m.fullName)}" ${isSelectedMember(m,assignInfo.reviewerUserId,assignInfo.reviewerName)?'selected':''}>${esc(m.fullName)}</option>`).join('')}
+    </select>
+   </div>
+  </div>
+  <div class="ft">
+   <button class="btn" onclick="closeM()">Cancel</button>
+   <button class="btn p" id="at-submit" onclick="saveItemTasks(${Number(item.id||item._id)})">Save Assignment</button>
+  </div>
  </div>`);
 }
 async function saveItemTasks(id){
- const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
- const creator=$('#at-creator')?.value||'';
- const reviewer=$('#at-reviewer')?.value||'';
- if(!creator&&!reviewer)return toast('Select at least a creation assignee or a reviewer.');
- const f=fItem(id);if(!f)return;
- const [it,p]=f;
- dlg._submitted=true;
- if(creator)it.assignee=creator;
- const schedDate=it.date||TODAY;
- const creationPlanned=it.date?shiftDays(schedDate,-2):TODAY;
- const reviewPlanned=it.date?shiftDays(schedDate,-1):shiftDays(TODAY,1);
- const ctx=[it.platform||'—',p.title,it.campaign||'—',it.title];
- let creationId=null;
- if(creator){
-  creationId=++IDN;
-  TK.unshift(mk(creationId,'Create: '+it.title,'CREATION','TODO',it.priority||'MEDIUM',creator,MEN[S.role],p.brand,ctx,creationPlanned,creationPlanned,'Content creation task for '+it.title));
+ if(!canAssignItems())return toast('Only Admins and Account Managers can assign content items.');
+ const dlg=$('.ov .dlg');if(!dlg||dlg._busy)return;
+ const errBox=document.getElementById('assign-modal-err');
+ if(errBox)errBox.style.display='none';
+ const creatorSel=$('#at-creator');
+ const reviewerSel=$('#at-reviewer');
+ const creatorVal=(creatorSel?.value||'').trim();
+ const reviewerVal=(reviewerSel?.value||'').trim();
+ if(!creatorVal&&!reviewerVal){
+  showModalBannerError('assign-modal-err','Select at least a Production or Reviewer team member.');
+  return;
  }
- if(reviewer){
-  const reviewId=++IDN;
-  TK.unshift(mk(reviewId,'Review: '+it.title,'REVIEW','TODO',it.priority||'MEDIUM',reviewer,MEN[S.role],p.brand,ctx,reviewPlanned,reviewPlanned,'Review task for '+it.title,creationId));
- }
- closeM();
- if(it._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
-  const body={};
-  const cId=API_CACHE.usersByName[creator];
-  const rId=API_CACHE.usersByName[reviewer];
-  if(cId)body.creationAssigneeId=cId;
-  if(rId)body.reviewerId=rId;
-  if(Object.keys(body).length){
-   try{
-    await apiCall('/tasks/content-items/'+it._id+'/assign',{method:'POST',body});
-   }catch(err){
-    if(err?.message)toast(err.message);
+ const ctx=resolveItemAndBrand(id);
+ if(!ctx)return;
+ const {item,plan,brandName,brandId}=ctx;
+ const bRec=getBrandRecord(brandId||brandName);
+ const teamMembers=getBrandTeamMembers(bRec||brandId||brandName);
+ const resolveMember=val=>{
+  if(!val)return null;
+  const num=Number(val);
+  if(Number.isSafeInteger(num)&&num>0){
+   return teamMembers.find(m=>Number(m.id)===num)||API_CACHE.usersByIdObj?.[num]||{id:num,fullName:API_CACHE.usersById[num]||String(val),roleName:''};
+  }
+  return teamMembers.find(m=>m.fullName===val)||{id:API_CACHE.usersByName[val]||null,fullName:val,roleName:''};
+ };
+ const creatorMember=resolveMember(creatorVal);
+ const reviewerMember=resolveMember(reviewerVal);
+ const itemId=Number(item._id||item.id);
+ const assignInfo=getItemAssignmentInfo(item);
+ const btn=$('#at-submit');
+ dlg._busy=true;
+ if(btn){btn.disabled=true;btn.textContent='Saving…'}
+
+ if(isLiveApi()&&itemId){
+  try{
+   const cId=creatorMember?.id?Number(creatorMember.id):null;
+   const rId=reviewerMember?.id?Number(reviewerMember.id):null;
+   let cTaskResult=null;
+   let rTaskResult=null;
+   const hasExistingTasks=Boolean(assignInfo.creationTaskId||assignInfo.reviewTaskId);
+
+   if(!hasExistingTasks){
+    const reviewerIsAmOrAdmin=reviewerMember&&['ACCOUNT_MANAGER','ADMIN'].includes(String(reviewerMember.roleName||'').toUpperCase());
+    const postBody={};
+    if(cId)postBody.creationAssigneeId=cId;
+    if(rId&&reviewerIsAmOrAdmin)postBody.reviewerId=rId;
+    const assigned=await apiCall(`/tasks/content-items/${encodeURIComponent(itemId)}/assign`,{
+     method:'POST',
+     body:postBody,
+    });
+    cTaskResult=assigned?.creationTask||null;
+    rTaskResult=assigned?.reviewTask||null;
+    if(rId&&!reviewerIsAmOrAdmin&&rTaskResult?.id){
+     rTaskResult=await apiCall(`/tasks/${encodeURIComponent(rTaskResult.id)}`,{
+      method:'PATCH',
+      body:{assignedTo:rId},
+     });
+    }
+   }else{
+    if(cId&&assignInfo.creationTaskId){
+     cTaskResult=await apiCall(`/tasks/${encodeURIComponent(assignInfo.creationTaskId)}`,{
+      method:'PATCH',
+      body:{assignedTo:cId},
+     });
+    }
+    if(rId&&assignInfo.reviewTaskId){
+     rTaskResult=await apiCall(`/tasks/${encodeURIComponent(assignInfo.reviewTaskId)}`,{
+      method:'PATCH',
+      body:{assignedTo:rId},
+     });
+    }
    }
+
+   PLAT_UI.tasksByItemId=PLAT_UI.tasksByItemId||{};
+   const entry=PLAT_UI.tasksByItemId[itemId]||(PLAT_UI.tasksByItemId[itemId]={creationTask:null,reviewTask:null});
+   if(cTaskResult||cId){
+    const finalCId=Number(cTaskResult?.assignedTo||cId||0)||null;
+    const finalCName=cTaskResult?.assignee?.fullName||creatorMember?.fullName||API_CACHE.usersById[finalCId]||entry.creationTask?.assigneeName||'Unassigned';
+    entry.creationTask={id:Number(cTaskResult?.id||assignInfo.creationTaskId||0)||null,assignedTo:finalCId,assigneeName:finalCName,status:cTaskResult?.status||entry.creationTask?.status||'TODO'};
+   }
+   if(rTaskResult||rId){
+    const finalRId=Number(rTaskResult?.assignedTo||rId||0)||null;
+    const finalRName=rTaskResult?.assignee?.fullName||reviewerMember?.fullName||API_CACHE.usersById[finalRId]||entry.reviewTask?.assigneeName||'Unassigned';
+    entry.reviewTask={id:Number(rTaskResult?.id||assignInfo.reviewTaskId||0)||null,assignedTo:finalRId,assigneeName:finalRName,status:rTaskResult?.status||entry.reviewTask?.status||'TODO'};
+   }
+  }catch(err){
+   dlg._busy=false;
+   if(btn){btn.disabled=false;btn.textContent='Save Assignment'}
+   showModalBannerError('assign-modal-err',err?.message||'Could not save assignment.');
+   return;
+  }
+ }else{
+  PLAT_UI.tasksByItemId=PLAT_UI.tasksByItemId||{};
+  const entry=PLAT_UI.tasksByItemId[itemId]||(PLAT_UI.tasksByItemId[itemId]={creationTask:null,reviewTask:null});
+  if(creatorMember){
+   entry.creationTask={id:assignInfo.creationTaskId||(++IDN),assignedTo:creatorMember.id,assigneeName:creatorMember.fullName,status:'TODO'};
+  }
+  if(reviewerMember){
+   entry.reviewTask={id:assignInfo.reviewTaskId||(++IDN),assignedTo:reviewerMember.id,assigneeName:reviewerMember.fullName,status:'TODO'};
   }
  }
- toast('Creation & review tasks assigned');
- if(creator)note('Task assigned to '+creator+': “Create: '+it.title+'”',p.brand,true,[rl(creator),'am','admin'].filter(Boolean),{k:'tasks'});
- if(reviewer)note('Review task assigned to '+reviewer+': “Review: '+it.title+'”',p.brand,true,[rl(reviewer),'am','admin'].filter(Boolean),{k:'tasks'});
+
+ const updatedEntry=PLAT_UI.tasksByItemId[itemId]||{};
+ if(updatedEntry.creationTask?.assigneeName){
+  item.assignee=updatedEntry.creationTask.assigneeName;
+  item.productionAssignee=updatedEntry.creationTask.assigneeName;
+ }
+ if(updatedEntry.reviewTask?.assigneeName){
+  item.reviewerAssignee=updatedEntry.reviewTask.assigneeName;
+ }
+ const f=fItem(itemId);
+ if(f?.[0]){
+  if(updatedEntry.creationTask?.assigneeName){
+   f[0].assignee=updatedEntry.creationTask.assigneeName;
+   f[0].productionAssignee=updatedEntry.creationTask.assigneeName;
+  }
+  if(updatedEntry.reviewTask?.assigneeName){
+   f[0].reviewerAssignee=updatedEntry.reviewTask.assigneeName;
+  }
+ }
+ const schedDate=item.date||(item.scheduledDate?String(item.scheduledDate).slice(0,10):TODAY);
+ const creationPlanned=schedDate?shiftDays(schedDate,-2):TODAY;
+ const reviewPlanned=schedDate?shiftDays(schedDate,-1):shiftDays(TODAY,1);
+ const taskCtx=[item.platform||'—',plan?.title||'—',item.campaign||'—',item.title];
+ if(updatedEntry.creationTask?.assigneeName){
+  const cTaskId=Number(updatedEntry.creationTask.id||0);
+  const cUid=Number(updatedEntry.creationTask.assignedTo||0)||null;
+  const existingTk=TK.find(t=>t.kind==='CREATION'&&((cTaskId&&Number(t._id||t.id)===cTaskId)||Number(t.contentItemId)===itemId));
+  if(existingTk){
+   existingTk.assignee=updatedEntry.creationTask.assigneeName;
+   existingTk.assignedTo=cUid;
+   existingTk.assigneeId=cUid;
+   existingTk.contentItemId=itemId;
+   syncSingleTaskCache(existingTk);
+  }else{
+   const newTk=mk(cTaskId||(++IDN),'Create: '+item.title,'CREATION','TODO',item.priority||'MEDIUM',updatedEntry.creationTask.assigneeName,MEN[S.role],brandName,taskCtx,creationPlanned,creationPlanned,'Content creation task for '+item.title);
+   newTk.contentItemId=itemId;
+   newTk.assignedTo=cUid;
+   newTk.assigneeId=cUid;
+   TK.unshift(newTk);
+   syncSingleTaskCache(newTk);
+  }
+ }
+ if(updatedEntry.reviewTask?.assigneeName){
+  const rTaskId=Number(updatedEntry.reviewTask.id||0);
+  const rUid=Number(updatedEntry.reviewTask.assignedTo||0)||null;
+  const existingRev=TK.find(t=>t.kind==='REVIEW'&&((rTaskId&&Number(t._id||t.id)===rTaskId)||Number(t.contentItemId)===itemId));
+  if(existingRev){
+   existingRev.assignee=updatedEntry.reviewTask.assigneeName;
+   existingRev.assignedTo=rUid;
+   existingRev.assigneeId=rUid;
+   existingRev.contentItemId=itemId;
+   syncSingleTaskCache(existingRev);
+  }else{
+   const newRev=mk(rTaskId||(++IDN),'Review: '+item.title,'REVIEW','TODO',item.priority||'MEDIUM',updatedEntry.reviewTask.assigneeName,MEN[S.role],brandName,taskCtx,reviewPlanned,reviewPlanned,'Review task for '+item.title,updatedEntry.creationTask?.id||null);
+   newRev.contentItemId=itemId;
+   newRev.assignedTo=rUid;
+   newRev.assigneeId=rUid;
+   TK.unshift(newRev);
+   syncSingleTaskCache(newRev);
+  }
+ }
+ closeM();
+ toast('Assignment saved');
  view(false);
 }
 let itemDet=function(id){const f=fItem(id);if(!f)return null;const[i,p]=f,
  pi=D.platform.rows.findIndex(r=>r.brandId===p.brand&&r.accountName===i.platform),c=p.campaigns.findIndex(x=>x.name===i.campaign),
  det=['reference','toneOfVoice',...(FS[i.type]||[]).map(x=>x[0]),'notes'].filter(k=>i[k]).map(k=>[esc(FL[k]||k),esc(i[k]).replace(/\n/g,'<br>')]);
- const canAssign=S.role==='am'||S.role==='admin';
- const topAct=canAssign?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="assignItemTasks(${i.id})">Assign creation &amp; review tasks</button></div>`:'';
- return dp(esc(i.title),`<span class="tag">${esc(i.type)}</span>`+SP(i.stage||'DRAFT')+pill(i.priority),kvh([['Brand',esc(p.brand)],['Platform',pi>=0?`<a class="lk" onclick="openD({t:'row',k:'platform',i:${pi}})">${esc(i.platform)}</a>`:'—'],['Content plan',esc(p.title)],['Campaign',c>=0?`<a class="lk" onclick="openD({t:'camp',p:${p.id},n:${c}})">${esc(i.campaign)}</a>`:'—'],['Scheduled',`<span class="mono">${esc(i.date||'—')}</span>`],['Assigned to',esc(i.assignee)||'Unassigned'],['Priority',pill(i.priority)]]),
+ const assignInfo=getItemAssignmentInfo(i);
+ const canAssign=canAssignItems();
+ const topAct=canAssign?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" onclick="assignItemTasks(${i.id})">Assign to</button></div>`:'';
+ return dp(esc(i.title),`<span class="tag">${esc(i.type)}</span>`+SP(i.stage||'DRAFT')+pill(i.priority),kvh([['Brand',esc(p.brand)],['Platform',pi>=0?`<a class="lk" onclick="openD({t:'row',k:'platform',i:${pi}})">${esc(i.platform)}</a>`:'—'],['Content plan',esc(p.title)],['Campaign',c>=0?`<a class="lk" onclick="openD({t:'camp',p:${p.id},n:${c}})">${esc(i.campaign)}</a>`:'—'],['Scheduled',`<span class="mono">${esc(i.date||'—')}</span>`],['Production',esc(assignInfo.productionName)],['Reviewer',esc(assignInfo.reviewerName)],['Priority',pill(i.priority)]]),
  `<div class="card" style="margin-top:16px"><h2 style="margin-bottom:8px">${esc(lab(i.type))} details</h2>${det.length?`<dl class="kv" style="margin:12px 0 0">${kvh(det)}</dl>`:'<p class="mute" style="margin:0">No details filled in yet.</p>'}</div>`,topAct)};
 
 /* ===== v7: brands as cards, richer Creative dashboard ===== */
@@ -3148,8 +4437,10 @@ listPage=function(k){if(k!=='brands'||S.role==='client')return _lp(k);
  const tg=`<div class="seg" role="group" aria-label="View layout" style="width:max-content;margin:0 0 16px">${[['rows','☰ Rows'],['cards','▦ Cards']].map(x=>`<button class="${S.bv===x[0]?'on':''}" aria-pressed="${S.bv===x[0]}" onclick="S.bv='${x[0]}';view(false)">${x[1]}</button>`).join('')}</div>`,h=_lp(k);
  if(S.bv==='rows'){const n=h.indexOf('<div class="card"');return n<0?h+tg:h.slice(0,n)+tg+h.slice(n)}
  const E=D.brands,q=S.q.toLowerCase(),bg=['var(--lilac)','var(--peach)','var(--sky)','var(--mint)'],
- L=E.rows.map((r,i)=>({r,i})).filter(({r})=>JSON.stringify(Object.values(r)).toLowerCase().includes(q));
- return head(E,can(k),k)+tg+(L.length?`<div class="cards">${L.map(({r,i})=>{const np=D.platform.rows.filter(x=>x.brandId===r.name).length,pc=PLANS.filter(p=>p.brand===r.name).length;
+ bs=canSeeBrandFilters()?(S.bf||'all'):'all',bt=canSeeBrandFilters()?(S.btf||'all'):'all',
+ L=E.rows.map((r,i)=>({r,i})).filter(({r})=>isBrandVisibleToCurrentRole(r)).filter(({r})=>(bs==='all'||r.status===bs)&&(bt==='all'||r.teamId===bt)).filter(({r})=>JSON.stringify(Object.values(r)).toLowerCase().includes(q));
+ const filterHtml=canSeeBrandFilters()?`<div class="tb2" style="margin:0 0 16px"><select aria-label="Filter brands by status" onchange="S.bf=this.value;view(false)"><option value="all" ${bs==='all'?'selected':''}>All statuses</option>${['ACTIVE','ONBOARDING','ARCHIVED'].map(x=>`<option value="${x}" ${bs===x?'selected':''}>${lab(x)}</option>`).join('')}</select><select aria-label="Filter brands by team" onchange="S.btf=this.value;view(false)"><option value="all" ${bt==='all'?'selected':''}>All teams</option>${T.map(x=>`<option value="${esc(x)}" ${bt===x?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`:'';
+ return head(E,can(k),k)+filterHtml+tg+(L.length?`<div class="cards">${L.map(({r,i})=>{const np=D.platform.rows.filter(x=>x.brandId===r.name).length,pc=PLANS.filter(p=>p.brand===r.name).length;
  return `<div class="card tc" style="cursor:pointer" onclick="act('brands',${i},'view')"><div style="display:flex;gap:12px;align-items:center"><div class="av" style="width:48px;height:48px;border-radius:14px;background:${bg[i%4]};font-size:15px">${esc(r.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="min-width:0;flex:1"><b style="font-size:16px">${esc(r.name)}</b><div class="mute" style="font-size:12px">${esc(r.industry)}</div></div>${pill(r.status)}</div><div class="mute" style="font-size:12px">Team: <b style="color:var(--ink)">${esc(r.teamId)}</b><br>Account manager: <b style="color:var(--ink)">${esc(r.accountManagerId)}</b></div><div class="dash" style="margin:2px 0"></div><div><span class="tag">${np} platform${np===1?'':'s'}</span><span class="tag">${pc} plan${pc===1?'':'s'}</span></div></div>`}).join('')}</div>`:'<div class="card empty"><h2>No brands match</h2></div>')};
 function empExtra(){const me=MEN[S.role],cc=S.role==='cc',u=D.users.rows.find(x=>x.fullName===me)||{},ts=[...new Set([u.teamId,...T.filter(t=>TX[t]&&TX[t].lead===me)])].filter(t=>t&&TX[t]),
  mine=TK.filter(t=>t.assignee===me&&!DONE4.includes(t.status)),
@@ -3182,7 +4473,16 @@ const SP=s=>`<span class="pill ${{APPROVED:'ok',PUBLISHED:'ok',IN_REVIEW:'wn',CL
 const now=()=>new Date().toISOString().slice(0,16).replace('T',' ');
 function findLinkedTasks(item){
  if(!item)return{creation:null,review:null};
- const match=t=>(item._id&&t.contentItemId===item._id)||(item.id&&t.contentItemId===item.id)||((t.ctx||[]).includes(item.title))||(String(t.title||'').toLowerCase().includes(String(item.title||'').toLowerCase()));
+ const itemId=Number(item._id||item.id||0);
+ const match=t=>{
+  const tItemId=Number(t.contentItemId||0);
+  if(tItemId&&itemId)return tItemId===itemId;
+  if(tItemId&&!itemId)return false;
+  if(typeof isLiveApi==='function'&&isLiveApi())return false;
+  const cleanTaskTitle=String(t.title||'').replace(/^(Create|Review|Modify|Publish):\s*/i,'').trim().toLowerCase();
+  const cleanItemTitle=String(item.title||'').trim().toLowerCase();
+  return ((t.ctx||[]).includes(item.title))||Boolean(cleanItemTitle&&cleanTaskTitle===cleanItemTitle);
+ };
  const creation=TK.find(t=>t.kind==='CREATION'&&match(t))||null;
  const review=TK.find(t=>t.kind==='REVIEW'&&(match(t)||(creation&&t.after===creation.id)))||null;
  return{creation,review};
@@ -3190,10 +4490,11 @@ function findLinkedTasks(item){
 function findItemForTask(task){
  if(!task)return null;
  const all=PLANS.flatMap(p=>p.items.map(i=>[i,p]));
- if(task.contentItemId){
-  const byId=all.find(([i])=>i._id===task.contentItemId||i.id===task.contentItemId);
-  if(byId)return byId;
+ const tItemId=Number(task.contentItemId||0);
+ if(tItemId){
+  return all.find(([i])=>Number(i._id||i.id)===tItemId)||null;
  }
+ if(typeof isLiveApi==='function'&&isLiveApi())return null;
  const cleanTitle=String(task.title||'').replace(/^(Create|Review|Modify|Publish):\s*/i,'').trim().toLowerCase();
  return all.find(([i])=>(task.ctx||[]).includes(i.title)||(cleanTitle&&String(i.title||'').trim().toLowerCase()===cleanTitle))||null;
 }
@@ -4027,8 +5328,15 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
  }
  const json=await res.json().catch(()=>null);
  if(!res.ok||json?.success===false){
-  const err=new Error(json?.message||`${method} ${path} failed (${res.status})`);
+  let msg=json?.message||`${method} ${path} failed (${res.status})`;
+  if(Array.isArray(json?.errors)&&json.errors.length){
+   const details=json.errors.map(e=>(e?.field?`${e.field}: `:'')+(e?.message||'Invalid value')).join('; ');
+   msg=`${msg} — ${details}`;
+  }
+  const err=new Error(msg);
   err.status=res.status;
+  err.errors=json?.errors||null;
+  err.body=json;
   throw err;
  }
  return json?.data??json;
@@ -4039,6 +5347,7 @@ async function hydrateFromBackend(){
  try{
   const me=await apiCall('/auth/me').catch(()=>null);
   if(!me){clearApiTokens();return}
+  S.currentUserId=me.id??null;
   const meRole=me.role?.name||me.role;
   const meTitle=me.jobTitle?.name||'';
   S.currentUserId=me.id??null;
@@ -4094,6 +5403,7 @@ async function hydrateFromBackend(){
      TX[tm.name]={_id:tm.id,lead:tm.teamLead?.fullName||ME.admin[0],desc:tm.description||'—'};
      D.teams.rows.push({_id:tm.id,name:tm.name,brands:(tm.brands||[]).length});
     });
+    ingestTeamsList(tList);
    }
   }
   if(usersData){
@@ -4115,87 +5425,88 @@ async function hydrateFromBackend(){
   }
   if(brandsData){
    const bList=Array.isArray(brandsData)?brandsData:(brandsData.brands||[]);
-   if(bList.length){
+   BR.length=0;
+   D.brands.rows=[];
+   bList.forEach(b=>{
+    API_CACHE.brandsByName[b.name]=b.id;
+    BR.push(b.name);
+    const obStatus=b.onboarding?.status?String(b.onboarding.status).toUpperCase():null;
+    D.brands.rows.push({
+     _id:b.id,name:b.name,industry:b.industry||'General',websiteUrl:b.websiteUrl||'',description:b.description||'',
+     teamId:b.team?.name||'—',teamServerId:b.teamId??b.team?.id??null,accountManagerId:b.accountManager?.fullName||'—',
+     accountManagerServerId:b.accountManagerId??b.accountManager?.id??null,
+     status:(b.status||'ACTIVE').toUpperCase(),email:b.client?.email||'',clientId:b.client?.fullName||'',
+     onboardingStatus:obStatus,
+     onboardingCategory:b.onboarding?.mainCategory||'',
+     onboardingActivity:b.onboarding?.activityType||'',
+     onboardingSubmittedAt:b.onboarding?.submittedAt||null,
+    });
+    if(obStatus){
+     const prev=OB_BY_BRAND[b.name]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
+     OB_BY_BRAND[b.name]={...prev,cat:b.onboarding.mainCategory||prev.cat,act:b.onboarding.activityType||prev.act,submitted:obStatus==='SUBMITTED'};
+    }else if(S.role!=='client'&&OB_BY_BRAND[b.name]){
+     OB_BY_BRAND[b.name].submitted=false;
+    }
+   });
+   if(S.role==='client'&&bList.length){
+    S.clientBrand=bList[0].name;
+    S.brand=bList[0].name;
+    switchClientOnboarding(bList[0].name);
+    ME.client=[me?.fullName||bList[0].name,'Client · '+bList[0].name];
+    MEN.client=me?.fullName||bList[0].name;
+   }
+  }
+  if(!brandsData&&(platformsData||plansData)){
+   const discovered=new Map();
+   const pList=Array.isArray(platformsData)?platformsData:(platformsData?.platformAccounts||platformsData?.accounts||[]);
+   const plList=Array.isArray(plansData)?plansData:(plansData?.plans||plansData?.contentPlans||[]);
+   [...pList,...plList].forEach(rec=>{
+    if(rec?.brand?.id&&rec?.brand?.name&&!discovered.has(Number(rec.brand.id))){
+     discovered.set(Number(rec.brand.id),{id:Number(rec.brand.id),name:rec.brand.name});
+    }
+   });
+   if(discovered.size){
     BR.length=0;
     D.brands.rows=[];
-    bList.forEach(b=>{
-     API_CACHE.brandsByName[b.name]=b.id;
-     BR.push(b.name);
-     const obStatus=b.onboarding?.status?String(b.onboarding.status).toUpperCase():null;
-     D.brands.rows.push({
-      _id:b.id,name:b.name,industry:b.industry||'General',websiteUrl:b.websiteUrl||'',description:b.description||'',
-      teamId:b.team?.name||T[0]||'—',accountManagerId:b.accountManager?.fullName||MEN.am,
-      status:(b.status||'ACTIVE').toUpperCase(),email:b.client?.email||'',clientId:b.client?.fullName||'',
-      onboardingStatus:obStatus,
-      onboardingCategory:b.onboarding?.mainCategory||'',
-      onboardingActivity:b.onboarding?.activityType||'',
-      onboardingSubmittedAt:b.onboarding?.submittedAt||null,
-     });
-     if(obStatus){
-      const prev=OB_BY_BRAND[b.name]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
-      OB_BY_BRAND[b.name]={...prev,cat:b.onboarding.mainCategory||prev.cat,act:b.onboarding.activityType||prev.act,submitted:obStatus==='SUBMITTED'};
-     }else if(S.role!=='client'&&OB_BY_BRAND[b.name]){
-      OB_BY_BRAND[b.name].submitted=false;
-     }
+    discovered.forEach(br=>{
+     API_CACHE.brandsByName[br.name]=br.id;
+     BR.push(br.name);
+     D.brands.rows.push({_id:br.id,name:br.name,industry:'General',websiteUrl:'',description:'',teamId:'—',accountManagerId:'—',status:'ACTIVE',email:'',clientId:''});
     });
-    if(S.role==='client'){
-     S.clientBrand=bList[0].name;
-     S.brand=bList[0].name;
-     switchClientOnboarding(bList[0].name);
-     ME.client=[me?.fullName||bList[0].name,'Client · '+bList[0].name];
-     MEN.client=me?.fullName||bList[0].name;
-    }
    }
   }
   if(platformsData){
    const pList=Array.isArray(platformsData)?platformsData:(platformsData.platformAccounts||platformsData.accounts||[]);
-   if(pList.length){
-    D.platform.rows=pList.map(p=>{
-     const bName=p.brand?.name||D.brands.rows.find(b=>b._id===p.brandId)?.name||BR[0]||'—';
-     API_CACHE.platformsByAccount[p.accountName]=p.id;
-     return {_id:p.id,brandId:bName,platform:(p.platform||'INSTAGRAM').toUpperCase(),accountName:p.accountName,accountUrl:p.accountUrl||'',isActive:p.isActive!==false};
-    });
-   }
+   D.platform.rows=pList.map(p=>{
+    const bName=p.brand?.name||D.brands.rows.find(b=>Number(b._id)===Number(p.brandId))?.name||'—';
+    API_CACHE.platformsByAccount[p.accountName]=p.id;
+    return {_id:p.id,brandServerId:p.brandId,brandId:bName,platform:(p.platform||'').toUpperCase(),accountName:p.accountName,accountUrl:p.accountUrl||'',isActive:p.isActive!==false};
+   });
   }
   if(plansData){
    const plList=Array.isArray(plansData)?plansData:(plansData.plans||plansData.contentPlans||[]);
-   if(plList.length){
-    D.plans.rows=[];
-    PLANS.length=0;
-    const cList=Array.isArray(campaignsData)?campaignsData:(campaignsData?.campaigns||[]);
-    const iList=Array.isArray(itemsData)?itemsData:(itemsData?.contentItems||itemsData?.items||[]);
-    plList.forEach(p=>{
-     const bName=p.brand?.name||D.brands.rows.find(b=>b._id===p.brandId)?.name||BR[0]||'—';
-     const platAcc=p.platformAccount?.accountName||D.platform.rows.find(x=>x._id===p.platformAccountId)?.accountName||'@lumen.skin';
-     const mLabel=`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][(Number(p.month)||11)-1]} ${p.year||2026}`;
-     API_CACHE.plansByTitle[p.title]=p.id;
-     D.plans.rows.push({_id:p.id,title:p.title,brandId:bName,month:mLabel,status:(p.status||'DRAFT').toUpperCase(),assignedToId:p.assignedTo?.fullName||MEN.cc});
-     const pCamps=cList.filter(c=>c.contentPlanId===p.id).map(c=>{API_CACHE.campaignsByName[c.name]=c.id;return {_id:c.id,name:c.name,objective:c.objective||''}});
-     const pItems=iList.filter(it=>it.contentPlanId===p.id).map(it=>{
-      const pubSt=String(it.publishStatus||'NOT_PUBLISHED').toUpperCase();
-      const revSt=String(it.clientReviewStatus||'NOT_READY').toUpperCase();
-      let stage='DRAFT';
-      if(pubSt==='PUBLISHED')stage='PUBLISHED';
-      else if(revSt==='APPROVED')stage='APPROVED';
-      else if(revSt==='PENDING_CLIENT_REVIEW')stage='CLIENT_REVIEW';
-      else if(revSt==='CHANGES_REQUESTED'||revSt==='IN_MODIFICATION')stage='CHANGES_REQUESTED';
-      const pub=pubSt!=='NOT_PUBLISHED'?{status:pubSt,d:it.publishedAt?String(it.publishedAt).slice(0,10):'',u:it.publishUrl||'',n:it.publishNotes||'',by:it.publisher?.fullName||''}:null;
-      return {
-       id:it.id,_id:it.id,title:it.title,type:(it.type||'POST').toUpperCase(),platform:platAcc,
-       campaign:pCamps.find(c=>c._id===it.campaignId)?.name||'—',
-       date:it.scheduledDate?String(it.scheduledDate).slice(0,10):'',
-       caption:it.caption||'',notes:it.notes||'',reference:it.reference||'',
-       materialUrl:it.materialUrl||it.material_url||'',link:it.materialUrl||it.material_url||it.reference||'',
-       toneOfVoice:it.toneOfVoice||it.tone_of_voice||'',assignee:it.creator?.fullName||MEN.cc,priority:'MEDIUM',status:'TODO',
-       stage,clientReviewStatus:revSt,publishStatus:pubSt,pub,
-       approvedAt:it.clientApprovedAt?String(it.clientApprovedAt).slice(0,16).replace('T',' '):'',
-       approvedBy:revSt==='APPROVED'?(D.brands.rows.find(b=>b.name===bName)?.clientId||'Client'):'',
-       v:1,comments:[],hist:[],vers:[]
-      };
-     });
-     PLANS.push({id:p.id,_id:p.id,brand:bName,platform:platAcc,title:p.title,month:mLabel,campaigns:pCamps,items:pItems});
+   D.plans.rows=[];
+   PLANS.length=0;
+   const cList=Array.isArray(campaignsData)?campaignsData:(campaignsData?.campaigns||[]);
+   const iList=Array.isArray(itemsData)?itemsData:(itemsData?.contentItems||itemsData?.items||[]);
+   plList.forEach(p=>{
+    const bName=p.brand?.name||D.brands.rows.find(b=>Number(b._id)===Number(p.brandId))?.name||'—';
+    const platAcc=p.platformAccount?.accountName||D.platform.rows.find(x=>Number(x._id)===Number(p.platformAccountId))?.accountName||'—';
+    const mLabel=`${PLAN_MONTHS[(Number(p.month)||1)-1]||'Jan'} ${p.year}`;
+    API_CACHE.plansByTitle[p.title]=p.id;
+    D.plans.rows.push({_id:p.id,title:p.title,brandId:bName,platformAccountId:p.platformAccountId,month:mLabel,year:Number(p.year),monthNum:Number(p.month),status:(p.status||'DRAFT').toUpperCase(),assignedToId:p.assignedTo?.fullName||MEN.cc});
+    const pCamps=cList.filter(c=>Number(c.contentPlanId)===Number(p.id)).map(c=>{API_CACHE.campaignsByName[c.name]=c.id;return {id:c.id,_id:c.id,name:c.name,objective:c.objective||'',startDate:c.startDate?String(c.startDate).slice(0,10):'',endDate:c.endDate?String(c.endDate).slice(0,10):''}});
+    const pItems=iList.filter(it=>Number(it.contentPlanId)===Number(p.id)).map(it=>mapBackendItemToUi(it,platAcc,pCamps,bName));
+    PLANS.push({
+     id:p.id,_id:p.id,brandId:p.brandId,brand:bName,
+     platformAccountId:p.platformAccountId,platform:platAcc,
+     title:p.title,month:mLabel,year:Number(p.year),monthNum:Number(p.month),
+     monthlyGoals:p.monthlyGoals||'',notes:p.notes||'',
+     status:(p.status||'DRAFT').toUpperCase(),
+     createdAt:p.createdAt||null,updatedAt:p.updatedAt||null,
+     campaigns:pCamps,items:pItems,
     });
-   }
+   });
   }
   if(briefsData){
    const brfList=Array.isArray(briefsData)?briefsData:(briefsData.briefs||[]);
@@ -4227,13 +5538,17 @@ async function hydrateFromBackend(){
   }
   if(tasksData){
    const tkList=Array.isArray(tasksData)?tasksData:(tasksData.tasks||[]);
+   ingestTasksForAssignments(tkList,true);
    if(tkList.length){
     TK.length=0;
     D.tasks.rows=[];
+    API_CACHE.tasksById={};
     tkList.forEach(t=>{
-     const bName=t.contentItem?.contentPlan?.brand?.name||'—';
-     const aName=t.assignee?.fullName||MEN.cc;
-     const byName=t.creator?.fullName||MEN.am;
+     const tid=Number(t.id||t._id);
+     const assignedTo=Number(t.assignedTo||t.assignee?.id||0)||null;
+     const bName=t.contentItem?.contentPlan?.brand?.name||t.brand||'—';
+     const aName=t.assignee?.fullName||(assignedTo?API_CACHE.usersById[assignedTo]:'')||(typeof t.assignee==='string'?t.assignee:'')||(assignedTo?'User #'+assignedTo:'Unassigned');
+     const byName=t.creator?.fullName||(t.createdBy?API_CACHE.usersById[t.createdBy]:'')||MEN.am;
      const pDate=t.plannedDeadline?String(t.plannedDeadline).slice(0,10):TODAY;
      const eDate=t.effectiveDeadline?String(t.effectiveDeadline).slice(0,10):pDate;
      const kindMap={CONTENT_CREATION:'CREATION',CONTENT_MODIFICATION:'CREATION',REVIEW:'REVIEW',PUBLISH:'PUBLISH',DIRECT:'DIRECT'};
@@ -4252,7 +5567,8 @@ async function hydrateFromBackend(){
      item.submissionNotes=t.submissionNotes||'';
      syncSingleTaskCache(item);
      TK.push(item);
-     D.tasks.rows.push({_id:t.id,title:t.title,priority:(t.priority||'MEDIUM').toUpperCase(),assignedToId:aName,plannedDeadline:pDate,status:(t.status||'TODO').toUpperCase()});
+     API_CACHE.tasksById[tid]=item;
+     D.tasks.rows.push({_id:tid,title:item.title,priority:item.priority,assignedToId:aName,plannedDeadline:pDate,status:item.status});
     });
     PLANS.forEach(p=>p.items.forEach(it=>{
      if(it.stage!=='DRAFT')return;
@@ -4601,10 +5917,13 @@ save=function(k,i){
    }else if(k==='platform'){
     const brandId=API_CACHE.brandsByName[row.brandId];
     if(i==null&&beforeLen<E.rows.length&&brandId){
-     const created=await apiCall('/platform-accounts',{method:'POST',body:{brandId,platform:row.platform,accountName:row.accountName,accountUrl:row.accountUrl||null,isActive:row.isActive!==false}});
-     if(created?.id){row._id=created.id;API_CACHE.platformsByAccount[row.accountName]=created.id}
+     const created=await apiCall('/platform-accounts',{method:'POST',body:{brandId,platform:row.platform,accountName:row.accountName,accountUrl:row.accountUrl||null}});
+     if(created?.id){row._id=created.id;row.brandServerId=brandId;API_CACHE.platformsByAccount[row.accountName]=created.id}
     }else if(prevRow?._id){
-     await apiCall('/platform-accounts/'+prevRow._id,{method:'PATCH',body:{platform:row.platform,accountName:row.accountName,accountUrl:row.accountUrl||null,isActive:row.isActive!==false}});
+     await apiCall('/platform-accounts/'+prevRow._id,{method:'PATCH',body:{platform:row.platform,accountName:row.accountName,accountUrl:row.accountUrl||null}});
+     if(prevRow.isActive!==(row.isActive!==false)){
+      await apiCall('/platform-accounts/'+prevRow._id+'/status',{method:'PATCH',body:{isActive:row.isActive!==false}});
+     }
     }
    }
   }catch(err){
@@ -4630,27 +5949,6 @@ E_del=function(k,i){
  if(ep)apiCall(ep+row._id,{method:'DELETE'}).catch(()=>{});
 };
 
-const _origNewPlanP=newPlanP;
-newPlanP=function(i){
- _origNewPlanP(i);
- const origCb=window._cb;
- if(origCb){
-  window._cb=function(v){
-   origCb(v);
-   const createdPlan=PLANS[PLANS.length-1];
-   if(!getApiToken()||!createdPlan)return;
-   const brandId=API_CACHE.brandsByName[createdPlan.brand];
-   const platformAccountId=API_CACHE.platformsByAccount[createdPlan.platform];
-   if(brandId&&platformAccountId){
-    const now=new Date();
-    const yr=createdPlan.year||now.getFullYear();
-    const mo=createdPlan.monthNum||(now.getMonth()+1);
-    apiCall('/content-plans',{method:'POST',body:{brandId,platformAccountId,title:createdPlan.title,year:yr,month:mo,monthlyGoals:createdPlan.monthlyGoals||null}}).then(res=>{if(res?.id)createdPlan._id=res.id}).catch(err=>{if(err?.message)toast(err.message)});
-   }
-  };
- }
-};
-
 const _origNewCamp=newCamp;
 newCamp=function(id){
  _origNewCamp(id);
@@ -4661,39 +5959,8 @@ newCamp=function(id){
    const p=pl(id);
    const createdCamp=p?.campaigns?.[p.campaigns.length-1];
    if(!getApiToken()||!p?._id||!createdCamp)return;
-   apiCall('/campaigns',{method:'POST',body:{contentPlanId:p._id,name:createdCamp.name,objective:createdCamp.objective||null,startDate:TODAY,endDate:'2026-12-31'}}).then(res=>{if(res?.id)createdCamp._id=res.id}).catch(()=>{});
+   apiCall('/campaigns',{method:'POST',body:{contentPlanId:p._id,name:createdCamp.name,objective:createdCamp.objective||null,startDate:createdCamp.startDate||TODAY,endDate:createdCamp.endDate||TODAY}}).then(res=>{if(res?.id)createdCamp._id=res.id}).catch(err=>{if(err?.message)toast(err.message)});
   };
- }
-};
-
-const _origItSave=itSave;
-itSave=function(pid,eid){
- const hadModal=Boolean($('.ov .dlg'));
- if(!hadModal)return;
- _origItSave(pid,eid);
- if($('.ov .dlg')||!getApiToken())return;
- const p=pl(pid);
- if(!p)return;
- const item=eid?fItem(eid)?.[0]:p.items[p.items.length-1];
- if(!item)return;
- const campaignId=item.campaign&&item.campaign!=='—'?API_CACHE.campaignsByName[item.campaign]||null:null;
- const payload={
-  title:item.title,
-  type:item.type,
-  scheduledDate:item.date||TODAY,
-  caption:item.caption||null,
-  notes:item.notes||null,
-  ...(campaignId?{campaignId}:{}),
-  ...(item.reference?{reference:item.reference}:{}),
-  ...(item.materialUrl?{materialUrl:item.materialUrl}:{}),
-  ...(item.toneOfVoice?{toneOfVoice:item.toneOfVoice}:{}),
- };
- if(eid&&item._id){
-  const lastHist=(item.hist||[])[(item.hist||[]).length-1];
-  const patchBody=lastHist&&lastHist.a==='Edited after approval'?{...payload,changeReason:'Edited after approval — returned to internal review'}:payload;
-  apiCall('/content-items/'+item._id,{method:'PATCH',body:patchBody}).catch(err=>{if(err?.message)toast(err.message)});
- }else if(!eid&&p._id){
-  apiCall('/content-items',{method:'POST',body:{contentPlanId:p._id,...payload}}).then(res=>{if(res?.id)item._id=res.id}).catch(err=>{if(err?.message)toast(err.message)});
  }
 };
 

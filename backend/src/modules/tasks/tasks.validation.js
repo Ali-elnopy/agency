@@ -128,6 +128,35 @@ export const submitContentTaskSchema = z.object({
     .optional(),
 }).strict();
 
+export const completeTaskSchema = z.object({
+  workLink: z
+    .string()
+    .trim()
+    .url('Work link must be a valid URL')
+    .max(2000)
+    .optional(),
+
+  submissionUrl: z
+    .string()
+    .trim()
+    .url('Submission URL must be a valid URL')
+    .max(2000)
+    .optional(),
+
+  submissionNotes: z
+    .string()
+    .trim()
+    .max(5000)
+    .nullable()
+    .optional(),
+}).strict().refine(
+  (data) => Boolean(data.workLink || data.submissionUrl),
+  {
+    message: 'Work link is required',
+    path: ['workLink'],
+  },
+);
+
 export const reviewTaskSchema = z.object({
   decision: z.enum(['COMPLETED', 'NEEDS_CHANGES']),
 
