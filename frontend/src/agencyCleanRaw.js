@@ -1178,7 +1178,7 @@ function authView(){
  const formError=S.err.form?`<div class="note wn" role="alert"><b>!</b><span>${esc(S.err.form)}</span></div>`:'';
  const loginNotice=S.loginNotice?`<div class="note ok" role="status"><b>✓</b><span>${esc(S.loginNotice)}</span></div>`:'';
  const themeBtn=`<div class="auth-top"><button type="button" class="btn sm t" onclick="openLanding()">Public site</button><button type="button" class="btn sm t" onclick="toggleTheme()">${S.theme==='dark'?'☀ Light':'☾ Dark'}</button></div>`;
- const login=`<h1>Welcome back</h1><p class="mute" style="margin:8px 0 20px">Sign in to your ORVIA workspace.</p>${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button class="btn p" ${S.busy?'disabled':''} onclick="doLogin()">Sign in</button></div>`;
+ const login=`<h1>Welcome back</h1><p class="mute" style="margin:8px 0 20px">Sign in to your ORVIA workspace.</p>${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button id="login-submit-btn" class="btn p" ${S.busy?'disabled':''} onclick="doLogin()">${S.busy?'Signing in…':'Sign in'}</button></div>`;
  const forgot=`<h1>Reset your password</h1><p class="mute" style="margin:8px 0 20px">Enter the work email registered to your account and we’ll send a 6-digit verification code.</p>${formError}${F('email','Email','email','',S.forgotEmail||'')}<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn p" ${S.busy?'disabled':''} onclick="doForgot()">${S.busy?'Sending…':'Send verification code'}</button><a class="lk" onclick="S.auth='verify';S.sent=0;S.err={};render()">I have a code</a></div><div class="note" style="margin-top:14px"><b>i</b><span>For security, we never confirm whether an account exists with this email.</span></div><p><a class="lk" onclick="S.auth='login';S.sent=0;S.otp='';S.resetToken='';S.err={};render()">Back to sign in</a></p>`;
  const checks=passwordChecks(S.newPassword||'');
  const passed=checks.filter(c=>c.ok).length;
@@ -1268,7 +1268,7 @@ let doLogin=function(){
   if(typeof MEN!=='undefined')MEN[S.role]=demo.fullName;
   applyStoredProfile(email);
   S.authed=true;S.page=demo.role==='client'&&!OB.act&&!OB.submitted?'onboarding':NAV[S.role][0];S.brand=demo.role==='client'?S.clientBrand:null;S.sub=null;S.det=null;
-  return render();
+  return render(false);
  }
  const brandRow=D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===email);
  if(brandRow&&checkDemoPw(email,pw)){
@@ -1289,7 +1289,7 @@ let doLogin=function(){
   if(typeof MEN!=='undefined')MEN.client=brandRow.name;
   applyStoredProfile(email);
   S.authed=true;S.page=!OB.act&&!OB.submitted?'onboarding':NAV.client[0];S.brand=brandRow.name;S.sub=null;S.det=null;
-  return render();
+  return render(false);
  }
  const createdRow=D.users.rows.find(u=>String(u.email||'').trim().toLowerCase()===email);
  if(createdRow&&checkDemoPw(email,pw)){
@@ -1343,9 +1343,10 @@ function clearDlgErrs(dlg){if(!dlg)return;dlg.querySelectorAll('.fl.bad').forEac
 function setDlgErr(dlg,el,msg){const fl=el?.closest?.('.fl');if(fl){fl.classList.add('bad');const sm=document.createElement('small');sm.className='ferr';sm.setAttribute('role','alert');sm.textContent=msg;fl.appendChild(sm)}toast(msg)}
 function askOk(){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;clearDlgErrs(dlg);const v=Object.fromEntries([...dlg.querySelectorAll('[data-f]')].map(x=>[x.dataset.f,x.value]));let bad=false;if('title' in v&&!(v.title||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="title"]'),'Title is required.');bad=true}if('year' in v){const yr=Number(v.year);if(!Number.isInteger(yr)||yr<2000||yr>2100){setDlgErr(dlg,dlg.querySelector('[data-f="year"]'),'Enter a valid 4-digit year (2000–2100).');bad=true}}if('monthNum' in v){const mo=Number(v.monthNum);if(!Number.isInteger(mo)||mo<1||mo>12){setDlgErr(dlg,dlg.querySelector('[data-f="monthNum"]'),'Month must be a number from 1 to 12.');bad=true}}if('startDate' in v&&!(v.startDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="startDate"]'),'Start date is required.');bad=true}if('endDate' in v){if(!(v.endDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date is required.');bad=true}else if(v.startDate&&v.endDate<=v.startDate){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date must be after start date.');bad=true}}if(bad)return;dlg._submitted=true;closeM();if(typeof window._cb==='function')window._cb(v);toast('Saved');render(false)}
 /* shell */
-go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render()};
-setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render()};
-view=function(sk=true){const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,200)}else f()};
+let _viewTimer=null;
+go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
+setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
+view=function(sk=true){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},200)}else f()};
 render=function(sk=true){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],cb=curClientBrand(),un=D.notifications.rows.filter(n=>!n.isRead&&(!n.to||n.to.includes(S.role))&&(S.role!=='client'||(n.title.includes(cb)&&!n.internal))).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
@@ -5575,45 +5576,47 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
  return json?.data??json;
 }
 
-async function hydrateFromBackend(){
- if(!S.authed||S.offlineMode||!getApiToken())return;
+async function hydrateFromBackend(prefetchedMe){
+ if((!S.authed&&!prefetchedMe)||S.offlineMode||!getApiToken())return;
  try{
-  const me=await apiCall('/auth/me').catch(()=>null);
+  const me=prefetchedMe||await apiCall('/auth/me').catch(()=>null);
   if(!me){clearApiTokens();return}
   S.currentUserId=me.id??null;
   const meRole=me.role?.name||me.role;
   const meTitle=me.jobTitle?.name||'';
-  S.currentUserId=me.id??null;
   S.backendRole=meRole?String(meRole).trim().toUpperCase():'';
   S.jobTitle=meTitle||'';
   const resolvedRole=resolveUiRole(meRole,meTitle);
   if(resolvedRole&&S.role!==resolvedRole){
    S.role=resolvedRole;
    if(me.fullName){ME[resolvedRole]=[me.fullName,meTitle||ROLES[resolvedRole]];MEN[resolvedRole]=me.fullName}
-   render(false);
+   if(S.authed)render(false);
   }
   if(me.email){
    const stored=loadProfilesMap()[String(me.email).trim().toLowerCase()]||{};
    if(me.phone&&stored.phone===undefined)saveProfileStore(me.email,{phone:me.phone});
   }
-  const [rolesData,jobsData,teamsData,usersData,brandsData,platformsData,plansData,campaignsData,itemsData,briefsData,stratsData,tasksData,notifsData,clientReqsData,changeReqsData,progressData,teamPerfData]=await Promise.all([
-   apiCall('/meta/roles').catch(()=>null),
-   apiCall('/meta/job-titles').catch(()=>null),
-   apiCall('/teams').catch(()=>null),
-   apiCall('/users').catch(()=>null),
+  const isClient=S.role==='client';
+  const [rolesData,jobsData,teamsData,usersData,brandsData,platformsData,plansData,campaignsData,itemsData,briefsData,stratsData,tasksData,notifsData,clientReqsData,changeReqsData,progressData,teamPerfData,catData,obData]=await Promise.all([
+   !isClient?apiCall('/meta/roles').catch(()=>null):Promise.resolve(null),
+   !isClient?apiCall('/meta/job-titles').catch(()=>null):Promise.resolve(null),
+   !isClient?apiCall('/teams').catch(()=>null):Promise.resolve(null),
+   !isClient?apiCall('/users').catch(()=>null):Promise.resolve(null),
    apiCall('/brands').catch(()=>null),
    apiCall('/platform-accounts').catch(()=>null),
    apiCall('/content-plans').catch(()=>null),
    apiCall('/campaigns').catch(()=>null),
    apiCall('/content-items').catch(()=>null),
-   apiCall('/brand-briefs').catch(()=>null),
+   !isClient?apiCall('/brand-briefs').catch(()=>null):Promise.resolve(null),
    apiCall('/strategies').catch(()=>null),
-   apiCall('/tasks').catch(()=>null),
+   !isClient?apiCall('/tasks').catch(()=>null):Promise.resolve(null),
    apiCall('/notifications').catch(()=>null),
    apiCall('/client-requests').catch(()=>null),
    apiCall('/client-change-requests').catch(()=>null),
-   S.role!=='client'?apiCall('/dashboard/progress').catch(()=>null):Promise.resolve(null),
-   S.role!=='client'?apiCall('/dashboard/team-performance').catch(()=>null):Promise.resolve(null)
+   !isClient?apiCall('/dashboard/progress').catch(()=>null):Promise.resolve(null),
+   !isClient?apiCall('/dashboard/team-performance').catch(()=>null):Promise.resolve(null),
+   isClient?apiCall('/client-onboarding/categories').catch(()=>null):Promise.resolve(null),
+   isClient?apiCall('/client-onboarding/me').catch(()=>null):Promise.resolve(null)
   ]);
 
   if(rolesData){
@@ -5854,10 +5857,6 @@ async function hydrateFromBackend(){
    }));
   }
   if(S.role==='client'){
-   const [catData,obData]=await Promise.all([
-    apiCall('/client-onboarding/categories').catch(()=>null),
-    apiCall('/client-onboarding/me').catch(()=>null),
-   ]);
    const apiCats=catData?.categories||catData?.mainCategories;
    if(Array.isArray(apiCats)&&apiCats.length){
     OB_API_CATS=apiCats;
@@ -5886,7 +5885,7 @@ async function hydrateFromBackend(){
     persistOnboarding(curClientBrand());
    }
   }
-  view(false);
+  if(S.authed)view(false);
  }catch{/* ignore */}
 }
 
@@ -5903,6 +5902,8 @@ doLogin=async function(){
  if(!v.password)S.err.password='Enter your password.';
  if(Object.keys(S.err).length)return render();
  S.busy=true;
+ const _lbtn=document.getElementById('login-submit-btn');
+ if(_lbtn){_lbtn.disabled=true;_lbtn.textContent='Signing in…';}
  try{
   const data=await apiCall('/auth/login',{method:'POST',body:{email:rawEmail,password:v.password},auth:false});
   if(data?.accessToken){
@@ -5940,11 +5941,11 @@ doLogin=async function(){
     }
    }
    applyStoredProfile(S.currentEmail);
+   if(!S.offlineMode)await hydrateFromBackend(data.user);
    S.busy=false;
    S.authed=true;
    S.page=NAV[S.role][0];
-   render();
-   if(!S.offlineMode)hydrateFromBackend();
+   render(false);
    return;
   }
  }catch(err){
