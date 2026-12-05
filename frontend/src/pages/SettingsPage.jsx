@@ -7,7 +7,7 @@ import { changePassword } from '../services/users';
 import { validatePasswordChange } from '../utils/validation';
 
 const PASSWORD_RULES = [
-  { id: 'length', label: '16+ characters', test: (value) => value.length >= 16 },
+  { id: 'length', label: '12+ characters', test: (value) => value.length >= 12 },
   { id: 'upper', label: 'Uppercase (A-Z)', test: (value) => /[A-Z]/.test(value) },
   { id: 'number', label: 'Numbers (0-9)', test: (value) => /[0-9]/.test(value) },
   { id: 'symbol', label: 'Special symbol (!@#)', test: (value) => /[^A-Za-z0-9]/.test(value) },
@@ -61,7 +61,7 @@ export default function SettingsPage({ onSignOut }) {
       PASSWORD_RULES.some((rule) => !rule.test(passwordForm.newPassword))
     ) {
       nextErrors.newPassword =
-        t('Use 16+ characters with an uppercase letter, a number and a special symbol.');
+        t('Use 12+ characters with an uppercase letter, a number and a special symbol.');
     }
 
     if (passwordForm.newPassword && passwordForm.currentPassword === passwordForm.newPassword) {

@@ -21,7 +21,7 @@ export function validatePasswordChange({ currentPassword, newPassword }) {
 
   if (!currentPassword) errors.currentPassword = 'Enter your current password.';
   if (!newPassword) errors.newPassword = 'Enter a new password.';
-  else if (String(newPassword).length < 8) errors.newPassword = 'Use at least 8 characters.';
+  else if (String(newPassword).length < 12) errors.newPassword = 'Use at least 12 characters.';
 
   return errors;
 }

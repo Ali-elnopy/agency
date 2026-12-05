@@ -238,6 +238,27 @@ function modal(h){
  return o;
 }
 const close=()=>{document.querySelectorAll('.ov').forEach(o=>o.remove());if(_lastModalTrigger&&document.contains(_lastModalTrigger)){try{_lastModalTrigger.focus({preventScroll:true})}catch{/* ignore */}}_lastModalTrigger=null};
+function resolveActionBtn(preferredSelector){
+ if(preferredSelector){const b=$(preferredSelector);if(b)return b}
+ const ae=document.activeElement;
+ if(ae&&ae instanceof HTMLElement&&ae.matches('button,.btn'))return ae;
+ return $('.ov .dlg .ft .btn.p')||null;
+}
+function setBtnBusy(btn,busyText='Working…'){
+ if(!btn||btn._orviaBusy)return ()=>{};
+ const origDisabled=Boolean(btn.disabled);
+ const origHtml=btn.innerHTML;
+ btn._orviaBusy=true;
+ btn.disabled=true;
+ btn.textContent=busyText;
+ return ()=>{
+  btn._orviaBusy=false;
+  if(document.contains(btn)){
+   btn.disabled=origDisabled;
+   btn.innerHTML=origHtml;
+  }
+ };
+}
 /* pages */
 const BRIEF_CACHE_KEY='orvia_briefs_cache_v1';
 function loadBriefCache(){
@@ -754,7 +775,7 @@ function saveProfile(){
 function account(){const p=getCurrentProfile();return `<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>Profile & password</h1><p>Your account details and sign-in security.</p></div><button class="btn" onclick="logout()">Log out</button></div>
 <div class="g2" style="grid-template-columns:1fr 1fr"><div class="card"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div style="display:flex;gap:16px;align-items:center">${avatarHtml(p.fullName,p.photo,'width:56px;height:56px;font-size:18px;flex-shrink:0')}<div><h2>${esc(p.fullName)}</h2><span class="mute">${esc(p.title)}</span></div></div><button type="button" class="btn sm" onclick="editProfile()">Edit profile</button></div>
 <dl class="kv"><dt>Email</dt><dd>${esc(p.email)}</dd><dt>Phone</dt><dd>${esc(p.phone||'—')}</dd><dt>Role</dt><dd>${esc(ROLES[S.role])}</dd><dt>Access</dt><dd>${S.role==='admin'?'Full access (bypasses permission checks)':'Granted by role permissions'}</dd><dt>Session</dt><dd><span class="pill ok">Signed in</span></dd></dl></div>
-<div class="card"><h2>Change password</h2><p class="mute" style="margin:4px 0 20px">Use at least 8 characters.</p>${F('currentPassword','Current password','password')}${F('newPassword','New password','password','At least 8 characters')}<button class="btn p" onclick="chg()">Update password</button></div></div>`}
+<div class="card"><h2>Change password</h2><p class="mute" style="margin:4px 0 20px">Use at least 12 characters.</p>${F('currentPassword','Current password','password')}${F('newPassword','New password','password','At least 12 characters')}<button class="btn p" onclick="chg()">Update password</button></div></div>`}
 const F=(n,l,t='text',h='',v='')=>`<div class="fl ${S.err[n]?'bad':''}"><label>${esc(l)}<span>${esc(n)}</span></label>${t==='password'?`<div class="pw-wrap"><input data-f="${esc(n)}" type="password" value="${esc(v)}" autocomplete="current-password"><button type="button" class="pw-btn" onclick="togPw(this)" aria-label="Show password" title="Show password">${ic('eye')}</button></div>`:`<input data-f="${esc(n)}" type="${esc(t)}" value="${esc(v)}" autocomplete="off">`}${S.err[n]?`<small>${esc(S.err[n])}</small>`:h?`<small>${esc(h)}</small>`:''}</div>`;
 function togPw(b){const i=b.previousElementSibling,sh=i.type==='password';i.type=sh?'text':'password';b.innerHTML=ic(sh?'eyeOff':'eye');b.setAttribute('aria-label',sh?'Hide password':'Show password');b.title=sh?'Hide password':'Show password'}
 const DEMO_PW_KEY='orvia_demo_pw_hashes_v1';
@@ -810,7 +831,7 @@ let chg=function(){
  const cur=String(v.currentPassword||'');
  const next=String(v.newPassword||'');
  if(!cur)S.err.currentPassword='Enter your current password.';
- if(next.length<8)S.err.newPassword='Use at least 8 characters.';
+ if(next.length<12)S.err.newPassword='Use at least 12 characters.';
  else if(cur&&next===cur)S.err.newPassword='New password must differ from current password.';
  if(Object.keys(S.err).length)return view(false);
  const em=getCurrentEmail();
@@ -1037,6 +1058,21 @@ function cleanupDeletedUser(user){
  if(!user)return;
  const uEmail=String(user.email||'').trim().toLowerCase();
  if(!uEmail)return;
+ D.brands.rows.forEach(b=>{
+  if(String(b.email||'').trim().toLowerCase()===uEmail){
+   b.email='';
+   b.clientId='';
+  }
+  if(user.fullName&&b.accountManagerId===user.fullName){
+   b.accountManagerId='—';
+   b.accountManagerServerId=null;
+  }
+ });
+ if(user.fullName&&API_CACHE?.usersByName){
+  const uid=API_CACHE.usersByName[user.fullName];
+  delete API_CACHE.usersByName[user.fullName];
+  if(uid&&API_CACHE.usersById)delete API_CACHE.usersById[uid];
+ }
  const pwMap=loadDemoPwMap();
  if(pwMap[uEmail]){
   delete pwMap[uEmail];
@@ -1081,7 +1117,7 @@ let gen=function(regenerate=false){
 let go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
 let setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}render()};
 let logout=function(){S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;render()};
-let view=function(sk=true){enforceRoleRoute();const v=$('#view');if(!v)return;if(S.role==='client')S.brand=curClientBrand();const k=S.page,f=()=>{v.innerHTML=PAGES[k]?PAGES[k]():listPage(k)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="sk" style="width:60%"></div><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,260)}else f()};
+let view=function(sk=false){enforceRoleRoute();const v=$('#view');if(!v)return;if(S.role==='client')S.brand=curClientBrand();const k=S.page,f=()=>{v.innerHTML=PAGES[k]?PAGES[k]():listPage(k)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="sk" style="width:60%"></div><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,80)}else f()};
 let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=authView();return}enforceRoleRoute();
  const m=ME[S.role],nav=NAV[S.role];
  a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><div class="nl">Workspace</div><nav class="nav">${nav.map(p=>`<button class="${S.page===p?'on':''}"${S.page===p?' aria-current="page"':''} onclick="go('${p}')">${ic(N[p][1])}${N[p][0]}${p==='notifications'?'<span class="dot"></span>':''}</button>`).join('')}</nav>
@@ -1346,13 +1382,13 @@ function askOk(){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;clearDlg
 let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
-view=function(sk=true){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},200)}else f()};
-render=function(sk=true){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}enforceRoleRoute();
+view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
+render=function(sk=false){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],cb=curClientBrand(),un=D.notifications.rows.filter(n=>!n.isRead&&(!n.to||n.to.includes(S.role))&&(S.role!=='client'||(n.title.includes(cb)&&!n.internal))).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
 <main><header class="top"><div class="search-wrap"><label class="search">${ic('search')}<input aria-label="Search this page" placeholder="Search this page…" value="${esc(S.q)}" oninput="onSearch(this.value,this)" onfocus="openSearchDD()" onblur="setTimeout(closeSearchDD,140)" onkeydown="if(event.key==='Escape'){if(S.q){event.preventDefault();clearSearch()}else closeSearchDD()}"><button type="button" class="search-clr" onclick="clearSearch()" aria-label="Clear search" title="Clear search" style="display:${S.q?'inline-flex':'none'};border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:16px;line-height:1;padding:0 4px">×</button></label><div id="search-dd" class="search-dd" role="listbox" aria-label="Search results"></div></div>
-<button class="btn sm t" onclick="go('notifications')" aria-label="Notifications" style="margin-left:auto;position:relative;width:38px;height:38px;padding:0;justify-content:center;border-radius:50%">${ic('bell')}${un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:''}</button>
+<button id="top-notif-btn" class="btn sm t" onclick="go('notifications')" aria-label="Notifications" style="margin-left:auto;position:relative;width:38px;height:38px;padding:0;justify-content:center;border-radius:50%">${ic('bell')}${un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:''}</button>
 <div style="display:flex;gap:10px;align-items:center;cursor:pointer" onclick="go('account')" title="Profile &amp; password"><div style="text-align:right;line-height:1.25"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(ROLES[S.role])}</div></div>${avatarHtml(p.fullName,p.photo,'background:var(--lilac)')}</div></header><section id="view" aria-live="polite"></section></main>`;view(sk)};
 /* brand workspace */
 function brandPage(){if(S.role==='client')return clientBrand();const i=D.brands.rows.findIndex(x=>x.name===S.brand);if(i<0){S.brand=null;return listPage('brands')}
@@ -1622,6 +1658,7 @@ async function saveEditCamp(pid,n){
  else if(startDate&&endDate<=startDate){setDlgErr(dlg,$('#ec-end'),'End date must be after start date.');bad=true}
  if(bad)return;
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
  const campId=Number(c._id||c.id||0);
  if(campId&&typeof isLiveApi==='function'&&isLiveApi()){
   try{
@@ -1631,6 +1668,7 @@ async function saveEditCamp(pid,n){
    });
   }catch(err){
    dlg._submitted=false;
+   restoreBtn();
    toast(err?.message||'Could not update campaign.');
    return;
   }
@@ -1671,6 +1709,7 @@ async function doDelCamp(pid,n){
   if(!mode){setDlgErr(dlg,sel,'Please confirm whether linked items should become unassigned or be deleted.');return}
  }
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Deleting…');
  const campId=Number(c._id||c.id||0);
  if(campId&&typeof isLiveApi==='function'&&isLiveApi()){
   try{
@@ -1683,6 +1722,7 @@ async function doDelCamp(pid,n){
    await apiCall(`/campaigns/${encodeURIComponent(campId)}`,{method:'DELETE'});
   }catch(err){
    dlg._submitted=false;
+   restoreBtn();
    toast(err?.message||'Could not delete campaign.');
    return;
   }
@@ -1824,12 +1864,15 @@ function obCat(){
  return obTop('Select category',obCrumb())+`<div class="card"><div class="pg"><div class="fl"><label>Main category <em style="color:var(--et);font-style:normal">*</em></label><select onchange="OB.cat=this.value;OB.act='';view(false)"><option value="">Select a main category</option>${Object.keys(CATS).map(c=>`<option value="${esc(c)}" ${c===OB.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div><div class="fl"><label>Activity type <em style="color:var(--et);font-style:normal">*</em></label><select ${acts.length?'':'disabled'} onchange="OB.act=this.value;view(false)"><option value="">${acts.length?'Select an activity type':'Select a main category first'}</option>${acts.map(a=>`<option value="${esc(a)}" ${a===OB.act?'selected':''}>${esc(a)}</option>`).join('')}</select></div></div><div class="ft"><button class="btn p" ${canContinue?'':'disabled title="Select both Main Category and Activity Type to continue"'} onclick="obSelectCategory()">Continue</button></div>${canContinue?'':'<p class="mute" style="text-align:right;margin:8px 0 0">Select both Main Category and Activity Type to continue.</p>'}</div>`;
 }
 async function obSelectCategory(){
+ if(OB._catBusy)return;
  const apiCat=Array.isArray(OB_API_CATS)?OB_API_CATS.find(c=>c.code===OB.cat):null;
  const reqSub=apiCat?Boolean(apiCat.requires_subtype??apiCat.requiresSubtype):true;
  const needsSub=apiCat?Boolean(reqSub&&Array.isArray(apiCat.subtypes)&&apiCat.subtypes.length):true;
  if(!OB.cat||(needsSub&&!OB.act))return toast('Please select both Main Category and Activity Type to continue.');
  persistOnboarding(curClientBrand());
  if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  OB._catBusy=true;
+  const restoreBtn=setBtnBusy(resolveActionBtn(),'Continuing…');
   try{
    const body={mainCategory:OB.cat,...(OB.act&&needsSub?{activityType:OB.act}:{})};
    await apiCall('/client-onboarding/selection',{method:'PUT',body});
@@ -1840,9 +1883,12 @@ async function obSelectCategory(){
     OB.sec=0;OB.done=[];
    }
   }catch(err){
+   OB._catBusy=false;
+   restoreBtn();
    toast(err?.message||'Could not save onboarding category. Please try again.');
    return;
   }
+  OB._catBusy=false;
  }
  OB.step='form';
  persistOnboarding(curClientBrand());
@@ -2462,6 +2508,9 @@ async function submitTaskReviewDecision(id,decision,notes=''){
  const targetId=Number(t._id||t.id);
  let apiRes=null;
  if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  if(t._reviewBusy)return false;
+  t._reviewBusy=true;
+  const restoreBtn=setBtnBusy(resolveActionBtn(),cleanDecision==='COMPLETED'?'Approving…':'Updating…');
   try{
    if(t.kind==='REVIEW'||t.kind==='CREATION'){
     apiRes=await apiCall(`/tasks/${encodeURIComponent(targetId)}/review`,{
@@ -2475,11 +2524,14 @@ async function submitTaskReviewDecision(id,decision,notes=''){
     });
    }
   }catch(err){
+   t._reviewBusy=false;
+   restoreBtn();
    const msg=err?.message||'Could not submit review decision.';
    if(typeof showModalBannerError==='function')showModalBannerError('rc-modal-err',msg);
    toast(msg);
    return false;
   }
+  t._reviewBusy=false;
  }
  const doneStamp=now();
  const isApproved=cleanDecision==='COMPLETED';
@@ -2797,12 +2849,14 @@ async function confirmAttachTask(id){
  const notes=($('#at-notes')?.value||'').trim();
  if(!url||!isValidWorkUrl(url))return toast('Enter a valid http:// or https:// link.');
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
  const targetId=Number(t._id||t.id);
  if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
    await apiCall('/tasks/'+targetId+'/attach',{method:'PATCH',body:{submissionUrl:url,submissionNotes:notes||null}});
   }catch(err){
    dlg._submitted=false;
+   restoreBtn();
    return toast(err?.message||'Could not save the link');
   }
  }
@@ -2925,6 +2979,7 @@ async function saveEditTask(id){
  if(!planned){setDlgErr(dlg,dlEl,'Planned deadline is required.');bad=true}
  if(bad)return;
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
  const targetId=Number(t._id||t.id);
  let apiRes=null;
  if(targetId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
@@ -2934,6 +2989,7 @@ async function saveEditTask(id){
    apiRes=await apiCall('/tasks/'+targetId,{method:'PATCH',body});
   }catch(err){
    dlg._submitted=false;
+   restoreBtn();
    if(typeof showModalBannerError==='function')showModalBannerError('et-modal-err',err?.message||'Could not update task');
    toast(err?.message||'Could not update task');
    return;
@@ -3138,7 +3194,7 @@ const detPage=()=>{
  return d.t==='row'?rowDet(d.k,d.i):d.t==='item'?itemDet(d.id):d.t==='plan'?planDet(d.id):d.t==='camp'?campDet(d.p,d.n):d.t==='sub'?subHtml(d):d.t==='task'?taskDet(d.id):d.t==='mperf'?memberPerfDet(d.n):teamDet(d.n);
 };
 const _v=view,_go=go,_sr=setRole,_gt=goTo,_act=act,_ed=E_del,_sp=subPage;
-view=function(sk=true){enforceRoleRoute();const v=$('#view');if(S.det&&v){let h=null;try{h=detPage()}catch{/* ignore */}if(h){v.innerHTML=h;return}S.det=null}_v(sk)};
+view=function(sk=false){enforceRoleRoute();const v=$('#view');if(S.det&&v){let h=null;try{h=detPage()}catch{/* ignore */}if(h){v.innerHTML=h;return}S.det=null}_v(sk)};
 go=p=>{S.det=null;_go(p)};setRole=r=>{S.det=null;_sr(r)};goTo=l=>{S.det=null;_gt(l)};
 act=(k,i,a)=>{if(a==='view'&&k!=='brands'&&D[k].rows[i]){const r=D[k].rows[i];openD({t:'row',k,i});if(k==='briefs'&&r?._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){apiCall('/brand-briefs/'+r._id).then(fresh=>{const mapped=normalizeBriefRow(fresh,r.brandId);if(mapped){const merged=mergeBriefRow(r,mapped);Object.assign(r,merged);saveBriefToCache(r);if(S.det?.t==='row'&&S.det?.k==='briefs'&&S.det?.i===i)view(false)}}).catch(()=>{})}return}return _act(k,i,a)};
 E_del=(k,i)=>{S.det=null;_ed(k,i)};
@@ -3454,7 +3510,7 @@ async function loadBrandPlatforms(brandObj,preferredAccountId=null){
   rerenderIfOnPlatforms(brandName);
  }
 }
-async function loadPlatformPlans(brandId,platformAccountId,brandName=PLAT_UI.brandName){
+async function loadPlatformPlans(brandId,platformAccountId,brandName=PLAT_UI.brandName,{skipTasks=false}={}){
  const seq=++PLAT_UI._planSeq;
  PLAT_UI.plansLoading=true;
  PLAT_UI.plansError='';
@@ -3470,8 +3526,8 @@ async function loadPlatformPlans(brandId,platformAccountId,brandName=PLAT_UI.bra
  }
  try{
   const [res,tasksRes,teamsRes]=await Promise.all([
-   apiCall(`/content-plans?brandId=${encodeURIComponent(brandId)}&platformAccountId=${encodeURIComponent(platformAccountId)}`),
-   S.role!=='client'?apiCall('/tasks').catch(()=>null):Promise.resolve(null),
+   apiCall(`/content-plans?brandId=${encodeURIComponent(brandId)}&platformAccountId=${encodeURIComponent(platformAccountId)}&includeChildren=true`),
+   (!skipTasks&&S.role!=='client')?apiCall('/tasks').catch(()=>null):Promise.resolve(null),
    (!API_CACHE.teamMembersById||!Object.keys(API_CACHE.teamMembersById).length)?apiCall('/teams').catch(()=>null):Promise.resolve(null),
   ]);
   if(seq!==PLAT_UI._planSeq)return;
@@ -3490,19 +3546,29 @@ async function loadPlatformPlans(brandId,platformAccountId,brandName=PLAT_UI.bra
   PLAT_UI.itemsByPlanId={};
   PLAT_UI.campaignsByPlanId={};
   if(plans.length){
-   PLAT_UI.itemsLoading=true;
-   rerenderIfOnPlatforms(brandName);
-   await Promise.all(plans.map(async plan=>{
-    const [itemsRes,campsRes]=await Promise.all([
-     apiCall(`/content-items?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null),
-     apiCall(`/campaigns?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null),
-    ]);
+   const plansNeedingFetch=[];
+   plans.forEach(plan=>{
+    const hasEmbeddedItems=Array.isArray(plan.contentItems);
+    const hasEmbeddedCamps=Array.isArray(plan.campaigns);
+    if(hasEmbeddedItems)PLAT_UI.itemsByPlanId[plan.id]=plan.contentItems;
+    if(hasEmbeddedCamps)PLAT_UI.campaignsByPlanId[plan.id]=plan.campaigns;
+    if(!hasEmbeddedItems||!hasEmbeddedCamps)plansNeedingFetch.push(plan);
+   });
+   if(plansNeedingFetch.length){
+    PLAT_UI.itemsLoading=true;
+    rerenderIfOnPlatforms(brandName);
+    await Promise.all(plansNeedingFetch.map(async plan=>{
+     const [itemsRes,campsRes]=await Promise.all([
+      !Array.isArray(plan.contentItems)?apiCall(`/content-items?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null):Promise.resolve(plan.contentItems),
+      !Array.isArray(plan.campaigns)?apiCall(`/campaigns?contentPlanId=${encodeURIComponent(plan.id)}`).catch(()=>null):Promise.resolve(plan.campaigns),
+     ]);
+     if(seq!==PLAT_UI._planSeq)return;
+     PLAT_UI.itemsByPlanId[plan.id]=Array.isArray(itemsRes)?itemsRes:(itemsRes?.items||itemsRes?.contentItems||[]);
+     PLAT_UI.campaignsByPlanId[plan.id]=Array.isArray(campsRes)?campsRes:(campsRes?.campaigns||[]);
+    }));
     if(seq!==PLAT_UI._planSeq)return;
-    PLAT_UI.itemsByPlanId[plan.id]=Array.isArray(itemsRes)?itemsRes:(itemsRes?.items||itemsRes?.contentItems||[]);
-    PLAT_UI.campaignsByPlanId[plan.id]=Array.isArray(campsRes)?campsRes:(campsRes?.campaigns||[]);
-   }));
-   if(seq!==PLAT_UI._planSeq)return;
-   PLAT_UI.itemsLoading=false;
+    PLAT_UI.itemsLoading=false;
+   }
   }
   const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(platformAccountId));
   if(acc)syncGlobalPlansForPlatform(brandName,acc,plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
@@ -3526,7 +3592,8 @@ function selectPlatformAccount(accountId){
  PLAT_UI.itemsByPlanId={};
  PLAT_UI.campaignsByPlanId={};
  view(false);
- loadPlatformPlans(PLAT_UI.brandId,id,PLAT_UI.brandName);
+ const hasTasksCached=Boolean(PLAT_UI.tasksByItemId&&Object.keys(PLAT_UI.tasksByItemId).length);
+ loadPlatformPlans(PLAT_UI.brandId,id,PLAT_UI.brandName,{skipTasks:hasTasksCached});
 }
 
 /* --- Platform Account Modals & Server-First Mutations --- */
@@ -3625,7 +3692,8 @@ async function submitPlatformModal(editId=null){
     PLAT_UI.accounts=[created,...PLAT_UI.accounts];
     PLAT_UI.selectedAccountId=Number(created.id);
     PLAT_UI.plans=[];
-    PLAT_UI.plansLoaded=false;
+    PLAT_UI.plansLoaded=true;
+    PLAT_UI.plansLoading=false;
     PLAT_UI.itemsByPlanId={};
     PLAT_UI.campaignsByPlanId={};
     syncGlobalPlatformsForBrand(PLAT_UI.brandName,PLAT_UI.brandId,PLAT_UI.accounts);
@@ -3633,9 +3701,6 @@ async function submitPlatformModal(editId=null){
    closeM();
    toast('Platform added');
    view(false);
-   if(created?.id){
-    await loadPlatformPlans(PLAT_UI.brandId,Number(created.id),PLAT_UI.brandName);
-   }
   }
  }catch(err){
   dlg._busy=false;
@@ -3645,6 +3710,7 @@ async function submitPlatformModal(editId=null){
 }
 async function togglePlatformAccountStatus(accountId,nextIsActive){
  if(!canManagePlatforms())return toast('Only Admins and Account Managers can update platform account status.');
+ const restoreBtn=setBtnBusy(resolveActionBtn(),nextIsActive?'Activating…':'Deactivating…');
  try{
   const updated=await apiCall(`/platform-accounts/${encodeURIComponent(accountId)}/status`,{
    method:'PATCH',
@@ -3656,6 +3722,7 @@ async function togglePlatformAccountStatus(accountId,nextIsActive){
   toast(nextIsActive?'Platform activated':'Platform deactivated');
   view(false);
  }catch(err){
+  restoreBtn();
   toast(err?.message||'Could not update platform status.');
  }
 }
@@ -3770,11 +3837,12 @@ async function submitMonthlyPlanModal(editPlanId=null){
  if(btn){btn.disabled=true;btn.textContent=editPlanId!=null?'Saving…':'Creating…'}
  try{
   if(editPlanId!=null){
+   const parsedPlanId=Number(editPlanId);
    const updated=await apiCall(`/content-plans/${encodeURIComponent(editPlanId)}`,{
     method:'PATCH',
     body:{title,year,month,monthlyGoals:monthlyGoals||null,notes:notes||null},
    });
-   const idx=PLAT_UI.plans.findIndex(p=>Number(p.id)===Number(editPlanId));
+   const idx=PLAT_UI.plans.findIndex(p=>Number(p.id)===parsedPlanId);
    if(idx>=0&&updated)PLAT_UI.plans[idx]=updated;
    PLAT_UI.plans.sort((a,b)=>(Number(b.year)-Number(a.year))||(Number(b.month)-Number(a.month)));
    const acc=PLAT_UI.accounts.find(a=>Number(a.id)===Number(PLAT_UI.selectedAccountId));
@@ -3782,7 +3850,7 @@ async function submitMonthlyPlanModal(editPlanId=null){
     syncGlobalPlansForPlatform(PLAT_UI.brandName,acc,PLAT_UI.plans,PLAT_UI.itemsByPlanId,PLAT_UI.campaignsByPlanId);
    }else{
     const gPlan=pl(parsedPlanId);
-    const latestList=PLAT_UI.itemsByPlanId[planId]||[];
+    const latestList=PLAT_UI.itemsByPlanId[parsedPlanId]||[];
     if(gPlan&&latestList.length){
      const prevById=new Map((gPlan.items||[]).map(x=>[Number(x._id||x.id),x]));
      gPlan.items=latestList.map(raw=>{
@@ -3828,14 +3896,17 @@ async function submitMonthlyPlanModal(editPlanId=null){
 }
 async function transitionMonthlyPlanStatus(planId,nextStatus){
  const plan=PLAT_UI.plans.find(p=>Number(p.id)===Number(planId))||pl(planId);
- if(!plan)return;
+ if(!plan||plan._statusBusy)return;
  const allowed=allowedNextPlanStatuses(plan.status,S.role);
  if(!allowed.includes(nextStatus))return toast(`Cannot transition plan from ${plan.status} to ${nextStatus}.`);
+ plan._statusBusy=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Updating…');
  try{
   const updated=await apiCall(`/content-plans/${encodeURIComponent(planId)}/status`,{
    method:'PATCH',
    body:{status:nextStatus},
   });
+  plan._statusBusy=false;
   const nextSt=String(updated?.status||nextStatus).toUpperCase();
   const idx=PLAT_UI.plans.findIndex(p=>Number(p.id)===Number(planId));
   if(idx>=0&&updated)PLAT_UI.plans[idx]=updated;
@@ -3849,6 +3920,8 @@ async function transitionMonthlyPlanStatus(planId,nextStatus){
   toast(`Plan status updated to ${lab(nextStatus)}`);
   view(false);
  }catch(err){
+  plan._statusBusy=false;
+  restoreBtn();
   toast(err?.message||'Could not update plan status.');
  }
 }
@@ -4496,18 +4569,12 @@ async function saveItemTasks(id){
      });
     }
    }else{
-    if(cId&&assignInfo.creationTaskId){
-     cTaskResult=await apiCall(`/tasks/${encodeURIComponent(assignInfo.creationTaskId)}`,{
-      method:'PATCH',
-      body:{assignedTo:cId},
-     });
-    }
-    if(rId&&assignInfo.reviewTaskId){
-     rTaskResult=await apiCall(`/tasks/${encodeURIComponent(assignInfo.reviewTaskId)}`,{
-      method:'PATCH',
-      body:{assignedTo:rId},
-     });
-    }
+    const [cRes,rRes]=await Promise.all([
+     (cId&&assignInfo.creationTaskId)?apiCall(`/tasks/${encodeURIComponent(assignInfo.creationTaskId)}`,{method:'PATCH',body:{assignedTo:cId}}):Promise.resolve(null),
+     (rId&&assignInfo.reviewTaskId)?apiCall(`/tasks/${encodeURIComponent(assignInfo.reviewTaskId)}`,{method:'PATCH',body:{assignedTo:rId}}):Promise.resolve(null),
+    ]);
+    cTaskResult=cRes;
+    rTaskResult=rRes;
    }
 
    PLAT_UI.tasksByItemId=PLAT_UI.tasksByItemId||{};
@@ -4726,6 +4793,7 @@ async function viewRevisionSnapshot(itemId,revId){
  const [it]=f;
  let snap=(it.vers||[]).find(x=>String(x._id)===String(revId)||String(x.v)===String(revId));
  if(it._id&&revId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  const restoreBtn=setBtnBusy(resolveActionBtn(),'Loading…');
   try{
    const res=await apiCall(`/content-items/${it._id}/revisions/${revId}`);
    const r=res?.revision||res;
@@ -4733,6 +4801,7 @@ async function viewRevisionSnapshot(itemId,revId){
     snap={_id:r.id,v:r.revisionNumber||snap?.v||1,at:r.createdAt?String(r.createdAt).slice(0,16).replace('T',' '):now(),by:r.creator?.fullName||'',reason:r.changeReason||r.source||'',s:{title:r.title,type:r.type,date:r.scheduledDate?String(r.scheduledDate).slice(0,10):'',caption:r.caption||'',notes:r.notes||'',reference:r.reference||'',materialUrl:r.materialUrl||'',toneOfVoice:r.toneOfVoice||''}};
    }
   }catch(err){if(err?.message)toast(err.message)}
+  finally{restoreBtn()}
  }
  if(!snap)return toast('Revision snapshot not found');
  modal(`<div class="dlg" style="max-width:620px"><h2>Revision snapshot — Version ${esc(snap.v)}</h2><p class="mute" style="margin:0 0 14px">${esc(snap.at)}${snap.by?' · '+esc(snap.by):''}${snap.reason?' · '+esc(snap.reason):''}</p><dl class="kv" style="margin:0">${kvh(Object.entries(snap.s||{}).filter(([,v])=>v&&typeof v!=='object').map(([k,v])=>[esc(FL[k]||k),esc(v).replace(/\n/g,'<br>')]))}</dl><div class="ft"><button class="btn p" onclick="closeM()">Close</button></div></div>`);
@@ -4758,12 +4827,15 @@ function loadItemPublishing(id){
 async function mv(id,to,reason){
  const f=fItem(id);if(!f)return;
  const [i,p]=f;
+ if(i._mvBusy)return;
  if(!can2(i,to))return toast('That transition isn’t allowed');
  const prevStage=i.stage;
  const isClientReview=S.role==='client'&&prevStage==='CLIENT_REVIEW'&&(to==='APPROVED'||to==='CHANGES_REQUESTED');
  const isInternalReviewDecision=prevStage==='IN_REVIEW'&&(to==='CLIENT_REVIEW'||to==='CHANGES_REQUESTED');
  const isSendToInternal=(prevStage==='DRAFT'||prevStage==='CHANGES_REQUESTED')&&to==='IN_REVIEW';
  const linked=findLinkedTasks(i);
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Updating…');
+ i._mvBusy=true;
 
  if(isClientReview&&i._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
@@ -4781,6 +4853,8 @@ async function mv(id,to,reason){
     });
    }
   }catch(err){
+   i._mvBusy=false;
+   restoreBtn();
    toast(err?.message||'Could not submit review decision');
    return;
   }
@@ -4795,6 +4869,8 @@ async function mv(id,to,reason){
      body:{decision:to==='CLIENT_REVIEW'?'COMPLETED':'NEEDS_CHANGES',notes:to==='CHANGES_REQUESTED'?(reason||null):null}
     });
    }catch(err){
+    i._mvBusy=false;
+    restoreBtn();
     toast(err?.message||'Could not submit internal review decision');
     return;
    }
@@ -4811,12 +4887,15 @@ async function mv(id,to,reason){
       body:{submissionUrl:subUrl,submissionNotes:reason||i.notes||null}
      });
     }catch(err){
+     i._mvBusy=false;
+     restoreBtn();
      toast(err?.message||'Could not submit content for internal review');
      return;
     }
    }
   }
  }
+ i._mvBusy=false;
 
  if(prevStage==='CHANGES_REQUESTED'&&to==='IN_REVIEW'){snapV(i);i.v=(i.v||1)+1}
  i.stage=to;
@@ -4885,13 +4964,14 @@ async function confirmPubRec(id){
  if(status==='PUBLISHED'&&(!u||!safeUrl(u)))return toast('Enter a valid http:// or https:// post link');
  if(u&&!safeUrl(u))return toast('Post link must start with http:// or https://');
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
  if(i._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   try{
    await apiCall('/content-items/'+i._id+'/publishing',{
     method:'PATCH',
     body:{publishStatus:status,publishUrl:u||null,publishedAt:status==='PUBLISHED'?(d?new Date(d).toISOString():new Date().toISOString()):null,publishNotes:n||null}
    });
-  }catch(err){dlg._submitted=false;return toast(err?.message||'Could not save publishing record')}
+  }catch(err){dlg._submitted=false;restoreBtn();return toast(err?.message||'Could not save publishing record')}
  }
  i.pub={status,d:d||'',u,n,by:MEN[S.role]||ROLES[S.role]};
  i.publishStatus=status;
@@ -4952,13 +5032,14 @@ async function confirmForwardChangeReq(crId){
  const planned=$('#fcr-dl')?.value||TODAY;
  const notes=($('#fcr-notes')?.value||'').trim();
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Forwarding…');
  let apiRes=null;
  if(cr._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   const body={notes:notes||null,priority,plannedDeadline:new Date(planned).toISOString()};
   const uid=optUid||API_CACHE.usersByName[assignee];
   if(uid)body.assignedTo=uid;
   try{apiRes=await apiCall('/client-change-requests/'+cr._id+'/forward',{method:'PATCH',body})}
-  catch(err){dlg._submitted=false;return toast(err?.message||'Could not forward change request')}
+  catch(err){dlg._submitted=false;restoreBtn();return toast(err?.message||'Could not forward change request')}
  }
  cr.status='ACCEPTED';cr.accountManagerNotes=notes;
  const f=allI().find(([it])=>it._id===cr.contentItemId||it.id===cr.contentItemId||it.title===cr.itemTitle);
@@ -5119,9 +5200,10 @@ async function confirmReqOk(id){
  const planned=$('#rq-dl')?.value||'';
  if(!planned)return toast('Planned deadline is required');
  dlg._submitted=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Assigning…');
  if(r._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
   const assignedTo=API_CACHE.usersByName[emp];
-  if(!assignedTo){dlg._submitted=false;return toast('Select a valid employee to assign')}
+  if(!assignedTo){dlg._submitted=false;restoreBtn();return toast('Select a valid employee to assign')}
   try{
    const res=await apiCall('/client-requests/'+r._id+'/accept',{method:'PATCH',body:{assignedTo,plannedDeadline:new Date(planned).toISOString(),priority}});
    if(res?.task){
@@ -5130,7 +5212,7 @@ async function confirmReqOk(id){
     item._id=tk.id;
     TK.unshift(item);
    }
-  }catch(err){dlg._submitted=false;return toast(err?.message||'Could not accept request')}
+  }catch(err){dlg._submitted=false;restoreBtn();return toast(err?.message||'Could not accept request')}
  }else{
   TK.unshift(mk(++IDN,'Client Request: '+r.kind,'DIRECT','TODO',priority,emp,MEN[S.role],r.brand,[],planned,planned,r.text));
  }
@@ -5368,7 +5450,7 @@ function subHtml(d){const k=d.kind,f=k==='item'?fItem(d.id):null,o=k==='task'?TK
  +bx('Notes',`<textarea ${inp.replace('flex:1;','width:100%;box-sizing:border-box;min-height:90px;')} oninput="S.sd.note=this.value" placeholder="Anything the reviewer should know">${esc(A.note)}</textarea>`)
  +`<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">${k==='task'?`<button class="btn p" onclick="subDone(true)">Submit for review</button>`:`<button class="btn p" onclick="subDone(false)">Save</button>${can2(o,'IN_REVIEW')?`<button class="btn" onclick="subDone(true)">Save & send to internal review</button>`:''}`}<button class="btn" onclick="subBack()">${k==='task'?'Cancel':'Skip for now'}</button></div>`}
 async function subDone(send){const d=S.det,A=S.sd;if(!d||!A||A._submitted)return;if(d.kind==='task'&&!A.a.length)return toast('Add at least one link or file first');if(d.kind==='item'&&!A.a.length&&!(A.note||'').trim())return toast('Add a link, a file or a note first');
- A._submitted=true;const at=now(),by=ME[S.role][0],add=A.a.map(x=>({...x,at,by}));
+ A._submitted=true;const restoreBtn=setBtnBusy(resolveActionBtn(),send?'Submitting…':'Saving…');const at=now(),by=ME[S.role][0],add=A.a.map(x=>({...x,at,by}));
  if(d.kind==='task'){
   const t=TK.find(x=>x.id===d.id);
   const link=add.find(x=>x.kind==='link'&&safeUrl(x.url));
@@ -5385,10 +5467,10 @@ async function subDone(send){const d=S.det,A=S.sd;if(!d||!A||A._submitted)return
      const up=await apiCall('/files/upload',{method:'POST',body:fd,isForm:true});
      submissionUrl=up?.url||up?.data?.url||up?.fileUrl||up?.data?.fileUrl||'';
      if(submissionUrl&&!/^https?:\/\//i.test(submissionUrl))submissionUrl=new URL(submissionUrl,location.origin).href;
-    }catch(err){A._submitted=false;toast(err?.message||'Could not upload file. Please add an external link instead.');return}
+    }catch(err){A._submitted=false;restoreBtn();toast(err?.message||'Could not upload file. Please add an external link instead.');return}
    }
   }
-  if(!submissionUrl){A._submitted=false;return toast('Add an external http/https link (file hosted outside the system) before submitting.')}
+  if(!submissionUrl){A._submitted=false;restoreBtn();return toast('Add an external http/https link (file hosted outside the system) before submitting.')}
   t.atts=(t.atts||[]).concat(add);
   if(A.note)t.sub=A.note;
   const notes=(A.note||'').trim();
@@ -5396,7 +5478,7 @@ async function subDone(send){const d=S.det,A=S.sd;if(!d||!A||A._submitted)return
   if(t._id&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
    try{
     await apiCall('/tasks/'+t._id+'/submit',{method:'POST',body:{submissionUrl,submissionNotes:notes||null}});
-   }catch(err){A._submitted=false;toast(err?.message||'Could not submit task to server');return}
+   }catch(err){A._submitted=false;restoreBtn();toast(err?.message||'Could not submit task to server');return}
   }
   t.submissionUrl=submissionUrl;
   t.submissionNotes=notes;
@@ -5487,15 +5569,15 @@ function onKeyDown(e){
 /* ===== v9: Express / Prisma Backend API Integration Bridge ===== */
 const API_BASE=(window.__ORVIA_API_BASE__||'/api/v1').replace(/\/+$/,'');
 const API_CACHE={roles:{},jobTitles:{},usersByName:{},usersById:{},teamsByName:{},brandsByName:{},platformsByAccount:{},plansByTitle:{},campaignsByName:{},strategiesByBrand:{},progress:null,teamPerformance:null};
-const ROLE_API_TO_UI={ADMIN:'admin',ACCOUNT_MANAGER:'am',CONTENT_CREATOR:'cc',CREATIVE:'emp',EMPLOYEE:'emp',CLIENT:'client'};
+const ROLE_API_TO_UI={ADMIN:'admin',ACCOUNT_MANAGER:'am',TEAM_LEADER:'cc',CONTENT_CREATOR:'cc',CREATIVE:'emp',EMPLOYEE:'emp',CLIENT:'client'};
 function resolveUiRole(apiRole,apiTitle){
  const r=String(apiRole||'').trim().toUpperCase();
  const jt=String(apiTitle||'').trim().toLowerCase();
  if(r==='EMPLOYEE'&&/content\s*creator/i.test(jt))return 'cc';
  return ROLE_API_TO_UI[r]||'';
 }
-const ROLE_UI_TO_API={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Content Creator':'CONTENT_CREATOR',Creative:'CREATIVE','Team Leader':'CONTENT_CREATOR',Client:'CLIENT'};
-const ROLE_API_TO_LABEL={ADMIN:'Admin',ACCOUNT_MANAGER:'Account Manager',CONTENT_CREATOR:'Content Creator',CREATIVE:'Creative',EMPLOYEE:'Creative',CLIENT:'Client'};
+const ROLE_UI_TO_API={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Content Creator':'CONTENT_CREATOR',Creative:'CREATIVE','Team Leader':'TEAM_LEADER',Client:'CLIENT'};
+const ROLE_API_TO_LABEL={ADMIN:'Admin',ACCOUNT_MANAGER:'Account Manager',TEAM_LEADER:'Team Leader',CONTENT_CREATOR:'Content Creator',CREATIVE:'Creative',EMPLOYEE:'Creative',CLIENT:'Client'};
 
 const LEGACY_TOKEN_KEYS=['orvia_access_token','orvia_refresh_token','orvia_user','accessToken','refreshToken'];
 function purgeLegacyLocalTokens(){
@@ -5649,8 +5731,9 @@ async function hydrateFromBackend(prefetchedMe){
     EMP.length=0;
     uList.forEach(u=>{
      const rName=u.role?.name||u.role||'CREATIVE';
-     const rLabel=ROLE_API_TO_LABEL[rName]||rName;
-     const jLabel=u.jobTitle?.name||(rLabel==='Admin'?'Workspace Owner':rLabel);
+     const rawTitle=u.jobTitle?.name||'';
+     const rLabel=(rName==='EMPLOYEE'&&/content\s*creator/i.test(rawTitle))?'Content Creator':(ROLE_API_TO_LABEL[rName]||rName);
+     const jLabel=rawTitle||(rLabel==='Admin'?'Workspace Owner':rLabel);
      const tName=u.teamMemberships?.[0]?.team?.name||u.team?.name||'—';
      API_CACHE.usersByName[u.fullName]=u.id;
      API_CACHE.usersById[u.id]=u.fullName;
@@ -5678,6 +5761,7 @@ async function hydrateFromBackend(prefetchedMe){
      _id:b.id,name:b.name,industry:b.industry||'General',websiteUrl:b.websiteUrl||'',description:b.description||'',
      teamId:b.team?.name||'—',teamServerId:b.teamId??b.team?.id??null,accountManagerId:b.accountManager?.fullName||'—',
      accountManagerServerId:b.accountManagerId??b.accountManager?.id??null,
+     clientServerId:b.clientId??b.client?.id??null,
      status:(b.status||'ACTIVE').toUpperCase(),email:b.client?.email||'',clientId:b.client?.fullName||'',
      onboardingStatus:obStatus,
      onboardingCategory:b.onboarding?.mainCategory||'',
@@ -5833,7 +5917,8 @@ async function hydrateFromBackend(prefetchedMe){
   }
   if(clientReqsData){
    const rList=Array.isArray(clientReqsData)?clientReqsData:(clientReqsData.requests||clientReqsData.clientRequests||clientReqsData.data||[]);
-   REQ=rList.map(r=>{
+   REQ.length=0;
+   REQ.push(...rList.map(r=>{
     const bName=D.brands.rows.find(b=>b._id===r.brandId)?.name||BR[0]||'—';
     const empName=r.employee?.fullName||API_CACHE.usersById[r.employeeId]||'';
     const bTeam=D.brands.rows.find(b=>b._id===r.brandId)?.teamId||'';
@@ -5844,17 +5929,20 @@ async function hydrateFromBackend(prefetchedMe){
      team:r.status==='ACCEPTED'?bTeam:'',assignee:empName,reason:r.rejectionReason||'',
      at:r.createdAt?String(r.createdAt).slice(0,10):TODAY
     };
-   });
+   }));
+   window.REQ=REQ;
   }
   if(changeReqsData){
    const crList=Array.isArray(changeReqsData)?changeReqsData:(changeReqsData.changeRequests||changeReqsData.data||[]);
-   CHANGE_REQS=crList.map(cr=>({
+   CHANGE_REQS.length=0;
+   CHANGE_REQS.push(...crList.map(cr=>({
     _id:cr.id,id:cr.id,contentItemId:cr.contentItemId,
     itemTitle:cr.contentItem?.title||('Content #'+cr.contentItemId),
     brand:cr.brand?.name||D.brands.rows.find(b=>b._id===cr.brandId)?.name||BR[0]||'—',
     status:cr.status||'PENDING',clientNotes:cr.clientNotes||'',accountManagerNotes:cr.accountManagerNotes||'',
     createdAt:cr.createdAt?String(cr.createdAt).slice(0,16).replace('T',' '):TODAY
-   }));
+   })));
+   window.CHANGE_REQS=CHANGE_REQS;
   }
   if(S.role==='client'){
    const apiCats=catData?.categories||catData?.mainCategories;
@@ -5885,7 +5973,7 @@ async function hydrateFromBackend(prefetchedMe){
     persistOnboarding(curClientBrand());
    }
   }
-  if(S.authed)view(false);
+  if(S.authed){updateNotifBadgeDom();view(false)}
  }catch{/* ignore */}
 }
 
@@ -5941,11 +6029,11 @@ doLogin=async function(){
     }
    }
    applyStoredProfile(S.currentEmail);
-   if(!S.offlineMode)await hydrateFromBackend(data.user);
    S.busy=false;
    S.authed=true;
    S.page=NAV[S.role][0];
    render(false);
+   if(!S.offlineMode)await hydrateFromBackend(data.user);
    return;
   }
  }catch(err){
@@ -6016,11 +6104,22 @@ function applyApiNotifications(notifsData){
  }
  return true;
 }
+function updateNotifBadgeDom(){
+ const btn=document.getElementById('top-notif-btn');
+ if(!btn)return;
+ const cb=curClientBrand();
+ const un=D.notifications.rows.filter(n=>!n.isRead&&(!n.to||n.to.includes(S.role))&&(S.role!=='client'||(n.title.includes(cb)&&!n.internal))).length;
+ btn.innerHTML=ic('bell')+(un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:'');
+}
 async function refreshNotifications(){
  if(!S.authed||S.offlineMode||!getApiToken())return false;
+ const prevSig=D.notifications.rows.map(n=>`${n._id||''}:${n.isRead?1:0}:${n.title||''}`).join('|');
  const notifsData=await apiCall('/notifications').catch(()=>null);
  if(!applyApiNotifications(notifsData))return false;
- render(false);
+ const nextSig=D.notifications.rows.map(n=>`${n._id||''}:${n.isRead?1:0}:${n.title||''}`).join('|');
+ if(prevSig===nextSig)return true;
+ updateNotifBadgeDom();
+ if(S.page==='notifications'&&!document.querySelector('.ov'))view(false);
  return true;
 }
 function stopNotificationPolling(){
@@ -6046,15 +6145,18 @@ logout=function(){
 
 const _origChg=chg;
 chg=async function(){
+ if(S._chgBusy)return;
  if(!getApiToken()||S.offlineMode)return _origChg();
  const v=Object.fromEntries([...document.querySelectorAll('[data-f]')].map(i=>[i.dataset.f,i.value]));
  S.err={};
  const cur=String(v.currentPassword||'');
  const next=String(v.newPassword||'');
  if(!cur)S.err.currentPassword='Enter your current password.';
- if(next.length<8)S.err.newPassword='Use at least 8 characters.';
+ if(next.length<12)S.err.newPassword='Use at least 12 characters.';
  else if(cur&&next===cur)S.err.newPassword='New password must differ from current password.';
  if(Object.keys(S.err).length)return view(false);
+ S._chgBusy=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Updating password…');
  try{
   await apiCall('/auth/change-password',{method:'POST',body:{currentPassword:cur,newPassword:next}});
   const em=getCurrentEmail();
@@ -6068,6 +6170,9 @@ chg=async function(){
   else S.err.newPassword=msg;
   toast(msg);
   view(false);
+ }finally{
+  S._chgBusy=false;
+  restoreBtn();
  }
 };
 
@@ -6085,29 +6190,58 @@ save=function(k,i){
  (async()=>{
   try{
    if(k==='users'){
-    const roleNameMap={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Team Leader':'TEAM_LEADER','Content Creator':'EMPLOYEE',Creative:'EMPLOYEE',Client:'EMPLOYEE'};
+    const roleNameMap={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Team Leader':'TEAM_LEADER','Content Creator':'EMPLOYEE',Creative:'EMPLOYEE'};
     const roleName=roleNameMap[row.roleId]||'EMPLOYEE';
-    const jobTitleId=API_CACHE.jobTitles[row.jobTitleId]||null;
+    const effectiveTitle=row.jobTitleId||(row.roleId==='Content Creator'?'Content Creator':row.roleId==='Team Leader'?'Team Leader':'');
+    const jobTitleId=effectiveTitle?(API_CACHE.jobTitles[effectiveTitle]||null):null;
     const teamId=API_CACHE.teamsByName[row.teamId]||null;
     if(i==null&&beforeLen<E.rows.length){
      const sendInvite=S._pendingUserInvite!==false;
      delete S._pendingUserInvite;
-     const autoPw=genAutoPassword(14);
-     const body={fullName:row.fullName,email:row.email,password:autoPw,roleName,sendInvite};
-     if(jobTitleId)body.jobTitleId=jobTitleId;else if(row.jobTitleId&&roleName!=='ADMIN')body.customJobTitle=row.jobTitleId;
-     if(teamId)body.teamId=teamId;
-     const created=await apiCall('/users',{method:'POST',body});
-     if(created?.id){row._id=created.id;API_CACHE.usersByName[row.fullName]=created.id}
-     const tempPw=created?.temporaryPassword||created?.generatedPassword||created?.password||autoPw;
-     if(tempPw){
-      S._lastGeneratedCredentials={kind:'users',name:row.fullName,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
-      showCredentialsModal(S._lastGeneratedCredentials);
+     if(row.roleId==='Client'){
+      let bName=String(row.fullName||'').trim()||row.email.split('@')[0];
+      if(D.brands.rows.some(b=>String(b.name||'').trim().toLowerCase()===bName.toLowerCase())){
+       bName=`${bName} (${row.email.split('@')[0]})`;
+      }
+      const created=await apiCall('/brands',{method:'POST',body:{name:bName,industry:'General',status:'active',teamId:teamId||null,client:{fullName:row.fullName,email:row.email}}});
+      const createdBrand=created?.brand||created;
+      const createdClientId=createdBrand?.client?.id||createdBrand?.clientId||null;
+      if(createdClientId){row._id=createdClientId;API_CACHE.usersByName[row.fullName]=createdClientId}
+      row.jobTitleId=row.jobTitleId||'Client';
+      row.brandName=bName;
+      if(createdBrand?.id&&!D.brands.rows.some(b=>Number(b._id)===Number(createdBrand.id))){
+       API_CACHE.brandsByName[bName]=createdBrand.id;
+       if(!BR.includes(bName))BR.push(bName);
+       D.brands.rows.unshift({_id:createdBrand.id,name:bName,industry:'General',websiteUrl:'',description:'',teamId:row.teamId||'—',teamServerId:teamId||null,accountManagerId:'—',accountManagerServerId:null,clientServerId:createdClientId,status:'ACTIVE',email:row.email,clientId:row.fullName});
+      }
+      const tempPw=created?.clientTemporaryPassword||created?.temporaryPassword||'';
+      if(tempPw){
+       S._lastGeneratedCredentials={kind:'users',name:row.fullName,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
+       showCredentialsModal(S._lastGeneratedCredentials);
+      }
+      toast(created?.invitationSent?'Client added · password generated & email sent':'Client added · password auto-generated');
+      view(false);
+     }else{
+      const autoPw=genAutoPassword(14);
+      const body={fullName:row.fullName,email:row.email,password:autoPw,roleName,sendInvite};
+      if(jobTitleId)body.jobTitleId=jobTitleId;else if(effectiveTitle&&roleName!=='ADMIN')body.customJobTitle=effectiveTitle;
+      if(teamId)body.teamId=teamId;
+      const created=await apiCall('/users',{method:'POST',body});
+      if(created?.id){row._id=created.id;API_CACHE.usersByName[row.fullName]=created.id}
+      const tempPw=created?.temporaryPassword||created?.generatedPassword||created?.password||autoPw;
+      if(tempPw){
+       S._lastGeneratedCredentials={kind:'users',name:row.fullName,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
+       showCredentialsModal(S._lastGeneratedCredentials);
+      }
+      toast(created?.invitationSent?'User added · password generated & email sent':'User added · password auto-generated');
      }
-     toast(created?.invitationSent?'User added · password generated & email sent':'User added · password auto-generated');
     }else if(prevRow?._id){
-     const body={fullName:row.fullName,email:row.email,roleName};
-     if(jobTitleId)body.jobTitleId=jobTitleId;else if(row.jobTitleId&&roleName!=='ADMIN')body.customJobTitle=row.jobTitleId;
-     if(teamId)body.teamId=teamId;
+     const body={fullName:row.fullName,email:row.email};
+     if(row.roleId!=='Client'){
+      body.roleName=roleName;
+      if(jobTitleId)body.jobTitleId=jobTitleId;else if(effectiveTitle&&roleName!=='ADMIN')body.customJobTitle=effectiveTitle;
+      if(teamId)body.teamId=teamId;
+     }
      await apiCall('/users/'+prevRow._id,{method:'PATCH',body});
     }
    }else if(k==='brands'){
@@ -6127,6 +6261,14 @@ save=function(k,i){
      const created=await apiCall('/brands',{method:'POST',body});
      const createdBrand=created?.brand||created;
      if(createdBrand?.id){row._id=createdBrand.id;API_CACHE.brandsByName[row.name]=createdBrand.id}
+     const createdClientId=createdBrand?.client?.id||createdBrand?.clientId;
+     if(createdClientId){
+      row.clientServerId=createdClientId;
+      if(row.email){
+       const cRow=D.users.rows.find(u=>String(u.email||'').trim().toLowerCase()===String(row.email).trim().toLowerCase());
+       if(cRow)cRow._id=createdClientId;
+      }
+     }
      const tempPw=created?.clientTemporaryPassword||created?.temporaryPassword||'';
      if(tempPw){
       S._lastGeneratedCredentials={kind:'brands',name:row.name,email:row.email,password:tempPw,invitationSent:Boolean(created?.invitationSent)};
@@ -6170,10 +6312,7 @@ save=function(k,i){
   }catch(err){
    if((k==='users'||k==='brands')&&i==null&&E.rows[0]===row){
     E.rows.shift();
-    if(k==='brands'&&row.email){
-     const uIdx=D.users.rows.findIndex(u=>String(u.email||'').trim().toLowerCase()===row.email);
-     if(uIdx>=0)D.users.rows.splice(uIdx,1);
-    }
+    if(k==='brands')cleanupDeletedBrand(row);
     view(false);
    }
    if(err?.message)toast(err.message);
@@ -6182,12 +6321,93 @@ save=function(k,i){
 };
 
 const _origEDel=E_del;
-E_del=function(k,i){
+async function deleteBrandCascadeOnServer(brandServerId){
+ const plansRes=await apiCall('/content-plans?brandId='+brandServerId).catch(()=>null);
+ const plList=Array.isArray(plansRes)?plansRes:(plansRes?.plans||plansRes?.contentPlans||[]);
+ const brandPlans=plList.filter(p=>Number(p?.brandId??p?.brand?.id)===Number(brandServerId));
+ for(const p of brandPlans){
+  if(p?.id)await apiCall('/content-plans/'+p.id,{method:'DELETE'}).catch(()=>{});
+ }
+ await apiCall('/brands/'+brandServerId,{method:'DELETE'});
+}
+E_del=async function(k,i){
  const row=D[k]?.rows?.[i];
- _origEDel(k,i);
- if(!row?._id||!getApiToken())return;
+ if(!row)return;
  const ep={users:'/users/',brands:'/brands/',platform:'/platform-accounts/',plans:'/content-plans/',campaigns:'/campaigns/',items:'/content-items/',tasks:'/tasks/',teams:'/teams/',strategies:'/strategies/'}[k];
- if(ep)apiCall(ep+row._id,{method:'DELETE'}).catch(()=>{});
+ const live=Boolean(ep&&getApiToken()&&!S.offlineMode);
+ const restoreBtn=live?setBtnBusy(resolveActionBtn(),'Deleting…'):()=>{};
+ let targetId=row._id;
+ try{
+  if(!targetId&&live){
+   if(k==='users'&&row.email){
+    const usersRes=await apiCall('/users').catch(()=>null);
+    const uList=Array.isArray(usersRes)?usersRes:(usersRes?.users||[]);
+    const matched=uList.find(u=>String(u.email||'').trim().toLowerCase()===String(row.email).trim().toLowerCase());
+    if(matched?.id)targetId=matched.id;
+   }else if(k==='brands'&&row.name){
+    targetId=API_CACHE.brandsByName[row.name]||null;
+    if(!targetId){
+     const brandsRes=await apiCall('/brands').catch(()=>null);
+     const bList=Array.isArray(brandsRes)?brandsRes:(brandsRes?.brands||[]);
+     const matched=bList.find(b=>String(b.name||'').trim().toLowerCase()===String(row.name).trim().toLowerCase());
+     if(matched?.id)targetId=matched.id;
+    }
+   }
+  }
+  if(live&&targetId){
+   if(k==='users'){
+    const rowEmail=String(row.email||'').trim().toLowerCase();
+    const brandsRes=await apiCall('/brands').catch(()=>null);
+    const bList=Array.isArray(brandsRes)?brandsRes:(brandsRes?.brands||[]);
+    const managed=bList.filter(b=>Number(b.accountManagerId??b.accountManager?.id)===Number(targetId));
+    if(managed.length){
+     await Promise.all(managed.map(b=>apiCall('/brands/'+b.id,{method:'PATCH',body:{accountManagerId:null}})));
+    }
+    const owned=bList.filter(b=>Number(b.clientId??b.client?.id)===Number(targetId)||(rowEmail&&String(b.client?.email||'').trim().toLowerCase()===rowEmail));
+    for(const ob of owned){
+     await deleteBrandCascadeOnServer(ob.id);
+     const bi=D.brands.rows.findIndex(x=>Number(x._id)===Number(ob.id)||String(x.name||'').trim().toLowerCase()===String(ob.name||'').trim().toLowerCase());
+     if(bi>=0){const [rmB]=D.brands.rows.splice(bi,1);cleanupDeletedBrand(rmB)}
+    }
+    try{
+     await apiCall('/users/'+targetId,{method:'DELETE'});
+    }catch(delErr){
+     if(delErr?.status===409){
+      const tasksRes=await apiCall('/tasks').catch(()=>null);
+      const tList=Array.isArray(tasksRes)?tasksRes:(tasksRes?.tasks||[]);
+      const linkedTasks=tList.filter(t=>Number(t.assignedTo??t.assignee?.id)===Number(targetId)||Number(t.createdBy??t.creator?.id)===Number(targetId));
+      for(const tk of linkedTasks){
+       if(tk?.id)await apiCall('/tasks/'+tk.id,{method:'DELETE'}).catch(()=>{});
+      }
+      await apiCall('/users/'+targetId,{method:'DELETE'});
+     }else throw delErr;
+    }
+   }else if(k==='brands'){
+    const rowEmail=String(row.email||'').trim().toLowerCase();
+    let clientUid=row.clientServerId||null;
+    if(!clientUid&&rowEmail){
+     const cRow=D.users.rows.find(u=>String(u.email||'').trim().toLowerCase()===rowEmail);
+     if(cRow?._id)clientUid=cRow._id;
+    }
+    if(!clientUid){
+     const bDet=await apiCall('/brands/'+targetId).catch(()=>null);
+     clientUid=bDet?.clientId??bDet?.client?.id??null;
+    }
+    await deleteBrandCascadeOnServer(targetId);
+    if(clientUid){
+     await apiCall('/users/'+clientUid,{method:'DELETE'}).catch(()=>{});
+    }
+   }else{
+    await apiCall(ep+targetId,{method:'DELETE'});
+   }
+  }
+ }catch(err){
+  restoreBtn();
+  toast(err?.message||'Could not delete record.');
+  return;
+ }
+ const curIdx=D[k]?.rows?.indexOf(row);
+ _origEDel(k,curIdx>=0?curIdx:i);
 };
 
 const _origNewCamp=newCamp;
@@ -6375,13 +6595,19 @@ async function syncOnboardingSelectionAndAnswers(sectionIdx=null){
 }
 
 async function saveObDraft(){
+ if(OB._draftBusy)return;
  persistOnboarding(curClientBrand());
  if(getApiToken()&&!S.offlineMode){
+  OB._draftBusy=true;
+  const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
   try{
    await syncOnboardingSelectionAndAnswers(null);
    toast('Draft saved');
   }catch(err){
    toast(err?.message||'Could not save draft to server.');
+  }finally{
+   OB._draftBusy=false;
+   restoreBtn();
   }
   return;
  }
@@ -6394,19 +6620,25 @@ obSubmit=async function(){
  _origObSubmit();
  if(Object.keys(OB.err||{}).length)return;
  if(!getApiToken()||S.offlineMode)return;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Saving…');
  try{
   await syncOnboardingSelectionAndAnswers(secIdx);
  }catch(err){
   toast(err?.message||'Could not save onboarding answers.');
+ }finally{
+  restoreBtn();
  }
 };
 
 const _origObFinish=obFinish;
 obFinish=async function(){
+ if(OB._finishBusy)return;
  if(!getApiToken()||S.offlineMode){
   return _origObFinish();
  }
  const cb=curClientBrand();
+ OB._finishBusy=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),'Submitting…');
  try{
   await syncOnboardingSelectionAndAnswers(null);
   await apiCall('/client-onboarding/submit',{method:'POST'});
@@ -6422,6 +6654,9 @@ obFinish=async function(){
   render(false);
  }catch(err){
   toast(err?.message||'Could not submit onboarding. Please try again.');
+ }finally{
+  OB._finishBusy=false;
+  restoreBtn();
  }
 };
 
@@ -6479,6 +6714,33 @@ arch=function(i){
 };
 
 const _origGen=gen;
+let _briefPollTimer=null;
+function pollBriefUntilReady(serverId,brandName,numericBrandId){
+ if(_briefPollTimer){clearInterval(_briefPollTimer);_briefPollTimer=null}
+ let attempts=0;
+ _briefPollTimer=setInterval(async()=>{
+  attempts++;
+  if(!S.authed||!getApiToken()||attempts>40){
+   clearInterval(_briefPollTimer);_briefPollTimer=null;
+   S.briefGenBusy=false;
+   view(false);
+   return;
+  }
+  const fresh=await apiCall('/brand-briefs/'+serverId).catch(()=>null);
+  if(!fresh)return;
+  const mapped=normalizeBriefRow(fresh,brandName);
+  if(!mapped||mapped.status==='GENERATING')return;
+  clearInterval(_briefPollTimer);_briefPollTimer=null;
+  if(Number(numericBrandId)>0)mapped.brandServerId=Number(numericBrandId);
+  const idx=D.briefs.rows.findIndex(r=>r._id&&Number(r._id)===Number(serverId));
+  if(idx>=0)D.briefs.rows[idx]=mergeBriefRow(D.briefs.rows[idx],mapped);
+  else D.briefs.rows.unshift(mapped);
+  saveBriefToCache(idx>=0?D.briefs.rows[idx]:mapped);
+  S.briefGenBusy=false;
+  toast(mapped.status==='FAILED'?(mapped.errorMessage||'Brand Brief generation failed.'):'Brand Brief generated successfully.');
+  view(false);
+ },900);
+}
 gen=async function(regenerate=false){
  const bs=getBrandBriefState(S.brand);
  if(!bs.target)return toast('Open a brand first to generate its brief.');
@@ -6503,6 +6765,11 @@ gen=async function(regenerate=false){
    else D.briefs.rows.unshift(mapped);
    saveBriefToCache(existingIdx>=0?D.briefs.rows[existingIdx]:mapped);
   }
+  if(mapped?.status==='GENERATING'&&mapped?._id){
+   view(false);
+   pollBriefUntilReady(mapped._id,bs.target,brandId);
+   return;
+  }
   S.briefGenBusy=false;
   toast('Brand Brief generated successfully.');
   view(false);
@@ -6515,20 +6782,27 @@ gen=async function(regenerate=false){
 
 const _origUsersRun=D.users.run;
 D.users.run=function(a,r){
+ const prev=r?.isActive;
  _origUsersRun.call(D.users,a,r);
  if(r?._id&&getApiToken()){
-  apiCall('/users/'+r._id+'/'+(r.isActive?'activate':'deactivate'),{method:'PATCH'}).catch(()=>{});
+  apiCall('/users/'+r._id+'/'+(r.isActive?'reactivate':'deactivate'),{method:'POST'}).catch(err=>{
+   r.isActive=prev;
+   if(err?.message)toast(err.message);
+   view(false);
+  });
  }
 };
 
 const _origBriefsRun=D.briefs.run;
 D.briefs.run=async function(a,r){
- if(!r)return;
+ if(!r||r._briefBusy)return;
  if(!getApiToken()||S.offlineMode||!r._id){
   _origBriefsRun.call(D.briefs,a,r);
   saveBriefToCache(r);
   return;
  }
+ r._briefBusy=true;
+ const restoreBtn=setBtnBusy(resolveActionBtn(),a==='nc'?'Updating…':'Approving…');
  const prevStatus=r.status;
  const prevBrandId=r.brandId;
  const prevBrandServerId=r.brandServerId||API_CACHE.brandsByName[r.brandId]||D.brands.rows.find(b=>b.name===r.brandId)?._id;
@@ -6550,8 +6824,11 @@ D.briefs.run=async function(a,r){
    ...(prevBrandServerId?{brandServerId:prevBrandServerId}:{}),
   });
   saveBriefToCache(r);
+  r._briefBusy=false;
   view(false);
  }catch(err){
+  r._briefBusy=false;
+  restoreBtn();
   r.status=prevStatus;
   toast(err?.message||'Could not update Brand Brief.');
   view(false);
@@ -6923,6 +7200,7 @@ function cleanupOrviaListeners(){
  document.removeEventListener('keydown',onKeyDown);
  stopResetTimers();
  stopNotificationPolling();
+ if(_briefPollTimer){clearInterval(_briefPollTimer);_briefPollTimer=null}
  if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}
 }
 function bindOrviaListeners(){
