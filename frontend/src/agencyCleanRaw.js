@@ -35,7 +35,7 @@ const D={
 users:{t:'Users',n:'user',d:'Add people to the workspace and manage their role, job title and team.',api:['GET /users','POST /users','PATCH /users/:id','DELETE /users/:id'],
  cols:[['fullName','Name'],['email','Email'],['roleId','System role'],['jobTitleId','Job title'],['teamId','Team'],['isActive','Status']],
  f:[['fullName','text'],['email','email'],['roleId','role'],['jobTitleId','job'],['teamId','fk',T],['isActive','switch']],req:['fullName','email','roleId','jobTitleId'],
- rows:[{fullName:'Elena Vance',email:'elena@agency-clean.co',roleId:'Admin',jobTitleId:'Workspace Owner',teamId:'Brand Strategy & Growth',isActive:true},{fullName:'Omar Haddad',email:'omar@agency-clean.co',roleId:'Account Manager',jobTitleId:'Account Manager',teamId:'Performance Ops',isActive:true},{fullName:'Lina Aziz',email:'lina@agency-clean.co',roleId:'Content Creator',jobTitleId:'Content Creator',teamId:'Creative & Motion Studio',isActive:true},{fullName:'Karim Fouad',email:'karim@agency-clean.co',roleId:'Creative',jobTitleId:'Video Editor',teamId:'Social & Community',isActive:true},{fullName:'Mona Saeed',email:'mona@agency-clean.co',roleId:'Creative',jobTitleId:'Graphic Designer',teamId:'Editorial & Brand Voice',isActive:false},{fullName:'Sara Nabil',email:'sara@lumen.com',roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true}],
+ rows:[{fullName:'Elena Vance',email:'elena@agency-clean.co',roleId:'Admin',jobTitleId:'Workspace Owner',teamId:'Brand Strategy & Growth',isActive:true},{fullName:'Omar Haddad',email:'omar@agency-clean.co',roleId:'Account Manager',jobTitleId:'Account Manager',teamId:'Performance Ops',isActive:true},{fullName:'Lina Aziz',email:'lina@agency-clean.co',roleId:'Content Creator',jobTitleId:'Content Creator',teamId:'Creative & Motion Studio',isActive:true},{fullName:'Tarek Mansour',email:'tarek@agency-clean.co',roleId:'Team Leader',jobTitleId:'Creative Team Leader',teamId:'Creative & Motion Studio',isActive:true},{fullName:'Karim Fouad',email:'karim@agency-clean.co',roleId:'Creative',jobTitleId:'Video Editor',teamId:'Social & Community',isActive:true},{fullName:'Mona Saeed',email:'mona@agency-clean.co',roleId:'Creative',jobTitleId:'Graphic Designer',teamId:'Editorial & Brand Voice',isActive:true},{fullName:'Youssef Adel',email:'youssef@agency-clean.co',roleId:'Creative',jobTitleId:'Motion Designer',teamId:'Creative & Motion Studio',isActive:true},{fullName:'Sara Nabil',email:'sara@lumen.com',roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true}],
  acts:r=>[[r.isActive?'Deactivate':'Reactivate','tog']],run(a,r){r.isActive=!r.isActive;toast(r.isActive?'Reactivated':'Deactivated')}},
 brands:{t:'Brands',n:'brand',d:'Brands, their owners and everything linked to them.',api:['GET /brands','GET /brands/:id','POST /brands'],
  cols:[['name','Brand'],['industry','Industry'],['teamId','Team'],['accountManagerId','Account manager'],['status','Status']],
@@ -778,7 +778,7 @@ function account(){const p=getCurrentProfile();return `<div class="ph"><div><spa
 <div class="card"><h2>Change password</h2><p class="mute" style="margin:4px 0 20px">Use at least 12 characters.</p>${F('currentPassword','Current password','password')}${F('newPassword','New password','password','At least 12 characters')}<button class="btn p" onclick="chg()">Update password</button></div></div>`}
 const F=(n,l,t='text',h='',v='')=>`<div class="fl ${S.err[n]?'bad':''}"><label>${esc(l)}<span>${esc(n)}</span></label>${t==='password'?`<div class="pw-wrap"><input data-f="${esc(n)}" type="password" value="${esc(v)}" autocomplete="current-password"><button type="button" class="pw-btn" onclick="togPw(this)" aria-label="Show password" title="Show password">${ic('eye')}</button></div>`:`<input data-f="${esc(n)}" type="${esc(t)}" value="${esc(v)}" autocomplete="off">`}${S.err[n]?`<small>${esc(S.err[n])}</small>`:h?`<small>${esc(h)}</small>`:''}</div>`;
 function togPw(b){const i=b.previousElementSibling,sh=i.type==='password';i.type=sh?'text':'password';b.innerHTML=ic(sh?'eyeOff':'eye');b.setAttribute('aria-label',sh?'Hide password':'Show password');b.title=sh?'Hide password':'Show password'}
-const DEMO_PW_KEY='orvia_demo_pw_hashes_v1';
+const DEMO_PW_KEY='orvia_demo_pw_hashes_v2';
 function hashDemoPw(email,pw){
  const s=String(email||'').trim().toLowerCase()+'::'+String(pw||'');
  let h1=0xdeadbeef^s.length,h2=0x41c6ce57^s.length;
@@ -805,6 +805,22 @@ function checkDemoPw(email,pw){
  return Boolean(map[em]&&map[em]===hashDemoPw(em,pw));
 }
 const DEMO_BRANDS_KEY='orvia_demo_brands_v1';
+const DEMO_USERS_KEY='orvia_demo_users_v1';
+function loadDemoUsers(){try{const a=JSON.parse(localStorage.getItem(DEMO_USERS_KEY)||'[]');return Array.isArray(a)?a:[]}catch{return[]}}
+function saveDemoUser(user){
+ if(!user||!user.email)return;
+ const email=String(user.email||'').trim().toLowerCase();
+ if(!email)return;
+ const list=loadDemoUsers().filter(x=>String(x.email||'').trim().toLowerCase()!==email);
+ list.unshift({fullName:user.fullName||email,email,roleId:user.roleId||'Creative',jobTitleId:user.jobTitleId||'',teamId:user.teamId||'—',isActive:user.isActive!==false,brandName:user.brandName||''});
+ try{localStorage.setItem(DEMO_USERS_KEY,JSON.stringify(list))}catch{/* ignore */}
+}
+function removeDemoUser(email){
+ const em=String(email||'').trim().toLowerCase();
+ if(!em)return;
+ const list=loadDemoUsers().filter(x=>String(x.email||'').trim().toLowerCase()!==em);
+ try{localStorage.setItem(DEMO_USERS_KEY,JSON.stringify(list))}catch{/* ignore */}
+}
 function loadDemoBrands(){try{const a=JSON.parse(localStorage.getItem(DEMO_BRANDS_KEY)||'[]');return Array.isArray(a)?a:[]}catch{return[]}}
 function saveDemoBrand(brand){
  if(!brand||!brand.name)return;
@@ -822,6 +838,16 @@ function saveDemoBrand(brand){
   }
   if(b.email&&!D.users.rows.some(u=>String(u.email||'').trim().toLowerCase()===b.email)){
    D.users.rows.push({fullName:b.name,email:b.email,roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true,brandName:b.name});
+  }
+ });
+})();
+(function hydrateDemoUsers(){
+ // Members created from the Users screen used to live only in memory, so they
+ // disappeared on refresh and their password looked "wrong" at sign-in.
+ loadDemoUsers().slice().reverse().forEach(u=>{
+  if(!u?.email)return;
+  if(!D.users.rows.some(x=>String(x.email||'').trim().toLowerCase()===String(u.email||'').trim().toLowerCase())){
+   D.users.rows.push({...u});
   }
  });
 })();
@@ -982,6 +1008,7 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
  if(k==='users'&&i==null){
   S._pendingUserInvite=inv;
   o.isActive=true;o.teamId=o.teamId||'—';
+  saveDemoUser(o);
   if(isOfflineDemo){
    const autoPw=genAutoPassword(14);
    saveDemoPw(o.email,autoPw);
@@ -997,6 +1024,7 @@ let save=function(k,i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;co
    D.users.rows.push({fullName:o.name,email:o.email,roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true,brandName:o.name});
   }
   saveDemoBrand(o);
+  saveDemoUser({fullName:o.name,email:o.email,roleId:'Client',jobTitleId:'Client',teamId:'—',isActive:true,brandName:o.name});
   if(isOfflineDemo){
    const autoPw=genAutoPassword(14);
    saveDemoPw(o.email,autoPw);
@@ -1046,6 +1074,7 @@ function cleanupDeletedBrand(brand){
    delete pwMap[bEmail];
    try{localStorage.setItem(DEMO_PW_KEY,JSON.stringify(pwMap))}catch{/* ignore */}
   }
+  removeDemoUser(bEmail);
  }
  const savedBrands=loadDemoBrands().filter(x=>{
   const sameName=bName&&String(x.name||'').trim().toLowerCase()===bName;
@@ -1078,6 +1107,7 @@ function cleanupDeletedUser(user){
   delete pwMap[uEmail];
   try{localStorage.setItem(DEMO_PW_KEY,JSON.stringify(pwMap))}catch{/* ignore */}
  }
+ removeDemoUser(uEmail);
 }
 let E_del=function(k,i){const row=D[k]?.rows?.[i];D[k].rows.splice(i,1);if(k==='brands')cleanupDeletedBrand(row);if(k==='users')cleanupDeletedUser(row);close();toast('Deleted');view(false)};
 let gen=function(regenerate=false){
@@ -1214,7 +1244,9 @@ function authView(){
  const formError=S.err.form?`<div class="note wn" role="alert"><b>!</b><span>${esc(S.err.form)}</span></div>`:'';
  const loginNotice=S.loginNotice?`<div class="note ok" role="status"><b>✓</b><span>${esc(S.loginNotice)}</span></div>`:'';
  const themeBtn=`<div class="auth-top"><button type="button" class="btn sm t" onclick="openLanding()">Public site</button><button type="button" class="btn sm t" onclick="toggleTheme()">${S.theme==='dark'?'☀ Light':'☾ Dark'}</button></div>`;
- const login=`<h1>Welcome back</h1><p class="mute" style="margin:8px 0 20px">Sign in to your ORVIA workspace.</p>${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button id="login-submit-btn" class="btn p" ${S.busy?'disabled':''} onclick="doLogin()">${S.busy?'Signing in…':'Sign in'}</button></div>`;
+ const isLockedErr=/locked|too many failed attempts/i.test(S.err.password||'');
+ const lockHelp=isLockedErr?`<div class="note wn" role="status" style="margin:8px 0 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><span><b>🔒</b> Account locked? Resetting your password unlocks it immediately.</span><button type="button" class="btn sm p" onclick="S.forgotEmail=S.loginEmail||'';S.auth='forgot';S.loginNotice='';S.err={};render()">Reset &amp; unlock →</button></div>`:'';
+ const login=`<h1>Welcome back</h1><p class="mute" style="margin:8px 0 20px">Sign in to your ORVIA workspace.</p>${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}${lockHelp}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.forgotEmail=S.loginEmail||S.forgotEmail||'';S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button id="login-submit-btn" class="btn p" ${S.busy?'disabled':''} onclick="doLogin()">${S.busy?'Signing in…':'Sign in'}</button></div>`;
  const forgot=`<h1>Reset your password</h1><p class="mute" style="margin:8px 0 20px">Enter the work email registered to your account and we’ll send a 6-digit verification code.</p>${formError}${F('email','Email','email','',S.forgotEmail||'')}<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn p" ${S.busy?'disabled':''} onclick="doForgot()">${S.busy?'Sending…':'Send verification code'}</button><a class="lk" onclick="S.auth='verify';S.sent=0;S.err={};render()">I have a code</a></div><div class="note" style="margin-top:14px"><b>i</b><span>For security, we never confirm whether an account exists with this email.</span></div><p><a class="lk" onclick="S.auth='login';S.sent=0;S.otp='';S.resetToken='';S.err={};render()">Back to sign in</a></p>`;
  const checks=passwordChecks(S.newPassword||'');
  const passed=checks.filter(c=>c.ok).length;
@@ -1227,15 +1259,24 @@ const DEMO_ACCOUNTS={
  'elena@agency-clean.co':{password:'Admin123456!',role:'admin',fullName:'Elena Vance',subtitle:'Workspace owner'},
  'elena@agency-clean.com':{password:'Admin123456!',role:'admin',fullName:'Elena Vance',subtitle:'Workspace owner'},
  'admin@orvia.com':{password:'Admin123456!',role:'admin',fullName:'Elena Vance',subtitle:'Workspace owner'},
+ 'admin@agency.local':{password:'Admin123456!',role:'admin',fullName:'Elena Vance',subtitle:'Workspace owner'},
+ 'mohamedabdelsamad057@gmail.com':{password:'Admin123456!',role:'admin',fullName:'Mohamed Abdelsamad',subtitle:'Workspace owner'},
  'omar@agency-clean.co':{password:'Manager123456!',role:'am',fullName:'Omar Haddad',subtitle:'Account Manager'},
  'omar@agency-clean.com':{password:'Manager123456!',role:'am',fullName:'Omar Haddad',subtitle:'Account Manager'},
  'am@orvia.com':{password:'Manager123456!',role:'am',fullName:'Omar Haddad',subtitle:'Account Manager'},
  'lina@agency-clean.co':{password:'Creator123456!',role:'cc',fullName:'Lina Aziz',subtitle:'Content Creator'},
  'lina@agency-clean.com':{password:'Creator123456!',role:'cc',fullName:'Lina Aziz',subtitle:'Content Creator'},
  'cc@orvia.com':{password:'Creator123456!',role:'cc',fullName:'Lina Aziz',subtitle:'Content Creator'},
+ 'tarek@agency-clean.co':{password:'Leader123456!',role:'cc',fullName:'Tarek Mansour',subtitle:'Team Leader · Creative Team Leader'},
+ 'leader@orvia.com':{password:'Leader123456!',role:'cc',fullName:'Tarek Mansour',subtitle:'Team Leader · Creative Team Leader'},
  'karim@agency-clean.co':{password:'Creative123456!',role:'emp',fullName:'Karim Fouad',subtitle:'Creative · Video Editor'},
  'karim@agency-clean.com':{password:'Creative123456!',role:'emp',fullName:'Karim Fouad',subtitle:'Creative · Video Editor'},
  'creative@orvia.com':{password:'Creative123456!',role:'emp',fullName:'Karim Fouad',subtitle:'Creative · Video Editor'},
+ 'employee@orvia.com':{password:'Creative123456!',role:'emp',fullName:'Karim Fouad',subtitle:'Creative · Video Editor'},
+ 'mona@agency-clean.co':{password:'Designer123456!',role:'emp',fullName:'Mona Saeed',subtitle:'Creative · Graphic Designer'},
+ 'designer@orvia.com':{password:'Designer123456!',role:'emp',fullName:'Mona Saeed',subtitle:'Creative · Graphic Designer'},
+ 'youssef@agency-clean.co':{password:'Motion123456!',role:'emp',fullName:'Youssef Adel',subtitle:'Creative · Motion Designer'},
+ 'motion@orvia.com':{password:'Motion123456!',role:'emp',fullName:'Youssef Adel',subtitle:'Creative · Motion Designer'},
  'sara@lumen.com':{password:'Client123456!',role:'client',fullName:'Sara Nabil',subtitle:'Client · Lumen Skincare'},
  'client@orvia.com':{password:'Client123456!',role:'client',fullName:'Sara Nabil',subtitle:'Client · Lumen Skincare'}
 };
@@ -1377,14 +1418,26 @@ const lab=x=>x==='NEEDS_CHANGES'?'Changes Requested':x.replace('_',' ').toLowerC
 function ask(t,fs,cb){window._cb=cb;modal(`<div class="dlg"><h2>${esc(t)}</h2><div class="pg" style="margin-top:16px">${fs.map(([n,l,ty,o])=>ty==='select'?`<div class="fl"><label>${esc(l)}</label><select data-f="${esc(n)}">${o.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`:ty==='textarea'?`<div class="fl" style="grid-column:1/-1"><label>${esc(l)}</label><textarea data-f="${esc(n)}"></textarea></div>`:`<div class="fl"><label>${esc(l)}</label><input data-f="${esc(n)}" type="${esc(ty||'text')}"></div>`).join('')}</div><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="askOk()">Save</button></div></div>`)}
 function clearDlgErrs(dlg){if(!dlg)return;dlg.querySelectorAll('.fl.bad').forEach(el=>el.classList.remove('bad'));dlg.querySelectorAll('.ferr').forEach(el=>el.remove())}
 function setDlgErr(dlg,el,msg){const fl=el?.closest?.('.fl');if(fl){fl.classList.add('bad');const sm=document.createElement('small');sm.className='ferr';sm.setAttribute('role','alert');sm.textContent=msg;fl.appendChild(sm)}toast(msg)}
-function askOk(){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;clearDlgErrs(dlg);const v=Object.fromEntries([...dlg.querySelectorAll('[data-f]')].map(x=>[x.dataset.f,x.value]));let bad=false;if('title' in v&&!(v.title||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="title"]'),'Title is required.');bad=true}if('year' in v){const yr=Number(v.year);if(!Number.isInteger(yr)||yr<2000||yr>2100){setDlgErr(dlg,dlg.querySelector('[data-f="year"]'),'Enter a valid 4-digit year (2000–2100).');bad=true}}if('monthNum' in v){const mo=Number(v.monthNum);if(!Number.isInteger(mo)||mo<1||mo>12){setDlgErr(dlg,dlg.querySelector('[data-f="monthNum"]'),'Month must be a number from 1 to 12.');bad=true}}if('startDate' in v&&!(v.startDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="startDate"]'),'Start date is required.');bad=true}if('endDate' in v){if(!(v.endDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date is required.');bad=true}else if(v.startDate&&v.endDate<=v.startDate){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date must be after start date.');bad=true}}if(bad)return;dlg._submitted=true;closeM();if(typeof window._cb==='function')window._cb(v);toast('Saved');render(false)}
+function askOk(){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;clearDlgErrs(dlg);const v=Object.fromEntries([...dlg.querySelectorAll('[data-f]')].map(x=>[x.dataset.f,x.value]));let bad=false;if('title' in v&&!(v.title||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="title"]'),'Title is required.');bad=true}if('text' in v&&!(v.text||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="text"]'),'Please describe what you need.');bad=true}if('year' in v){const yr=Number(v.year);if(!Number.isInteger(yr)||yr<2000||yr>2100){setDlgErr(dlg,dlg.querySelector('[data-f="year"]'),'Enter a valid 4-digit year (2000–2100).');bad=true}}if('monthNum' in v){const mo=Number(v.monthNum);if(!Number.isInteger(mo)||mo<1||mo>12){setDlgErr(dlg,dlg.querySelector('[data-f="monthNum"]'),'Month must be a number from 1 to 12.');bad=true}}if('startDate' in v&&!(v.startDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="startDate"]'),'Start date is required.');bad=true}if('endDate' in v){if(!(v.endDate||'').trim()){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date is required.');bad=true}else if(v.startDate&&v.endDate<=v.startDate){setDlgErr(dlg,dlg.querySelector('[data-f="endDate"]'),'End date must be after start date.');bad=true}}if(bad)return;dlg._submitted=true;const res=typeof window._cb==='function'?window._cb(v):undefined;if(res&&typeof res.then==='function'){const restore=setBtnBusy(resolveActionBtn(),'Saving…');res.then(ok=>{if(ok===false){dlg._submitted=false;restore();return}closeM();render(false)}).catch(err=>{dlg._submitted=false;restore();if(err?.message)toast(err.message)});return}closeM();toast('Saved');render(false)}
+function isNotifVisible(n){
+ if(!n)return false;
+ if(n.to&&!n.to.includes(S.role))return false;
+ if(S.role==='client'){
+  if(n.internal)return false;
+  if(n._id)return !n.brand||n.brand===curClientBrand();
+  const cb=curClientBrand();
+  return ((n.title||'')+' '+(n.message||'')+' '+(n.brand||'')).includes(cb);
+ }
+ return true;
+}
+window.isNotifVisible=isNotifVisible;
 /* shell */
 let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
 view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
 render=function(sk=false){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}enforceRoleRoute();
- const p=getCurrentProfile(),nav=NAV[S.role],cb=curClientBrand(),un=D.notifications.rows.filter(n=>!n.isRead&&(!n.to||n.to.includes(S.role))&&(S.role!=='client'||(n.title.includes(cb)&&!n.internal))).length;
+ const p=getCurrentProfile(),nav=NAV[S.role],un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
 <main><header class="top"><div class="search-wrap"><label class="search">${ic('search')}<input aria-label="Search this page" placeholder="Search this page…" value="${esc(S.q)}" oninput="onSearch(this.value,this)" onfocus="openSearchDD()" onblur="setTimeout(closeSearchDD,140)" onkeydown="if(event.key==='Escape'){if(S.q){event.preventDefault();clearSearch()}else closeSearchDD()}"><button type="button" class="search-clr" onclick="clearSearch()" aria-label="Clear search" title="Clear search" style="display:${S.q?'inline-flex':'none'};border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:16px;line-height:1;padding:0 4px">×</button></label><div id="search-dd" class="search-dd" role="listbox" aria-label="Search results"></div></div>
@@ -1407,11 +1460,20 @@ const obSubmitted=Boolean(obRec?.submitted)||D.briefs.rows.some(br=>br.brandId==
 const obBadge=obSubmitted?`<span class="pill ok">Onboarding: Submitted</span>`:`<span class="pill wn">Onboarding: ${obDoneCount} of 7 sections</span>`;
 const linkedPlats=D.platform.rows.map((r,pi)=>({r,pi})).filter(({r})=>b._id&&r.brandServerId?Number(r.brandServerId)===Number(b._id):r.brandId===b.name);
 const linkedPlatsCard=`<div class="card" style="margin-top:20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><h2 style="margin:0">Linked platform accounts (${linkedPlats.length})</h2><button class="btn sm t" onclick="S.sub='platforms';S.q='';view(false)">Manage platforms →</button></div>${linkedPlats.length?`<div class="tw"><table><thead><tr><th scope="col">Account</th><th scope="col">Platform</th><th scope="col">Content plans</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>${linkedPlats.map(({r,pi})=>{const pcnt=PLANS.filter(p=>(r._id&&p.platformAccountId)?Number(p.platformAccountId)===Number(r._id):(p.brand===b.name&&p.platform===r.accountName)).length;const openJs=r._id?`PLAT_UI.selectedAccountId=${Number(r._id)};S.sub='platforms';S.q='';view(false)`:`act('platform',${pi},'view')`;return `<tr><td><a class="lk" onclick="${openJs}">${esc(r.accountName)}</a></td><td><span class="tag">${esc(r.platform)}</span></td><td>${pcnt} plan${pcnt===1?'':'s'}</td><td>${pill(r.isActive)}</td><td><button class="btn sm t" onclick="${openJs}">Open platform</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No linked platform accounts yet.</p>'}</div>`;
+const bTasks=typeof TK!=='undefined'?TK.filter(t=>t.brand===b.name):[];
+const bDone=bTasks.filter(t=>typeof DONE4!=='undefined'&&DONE4.includes(t.status)).length;
+const bOverdue=bTasks.filter(t=>typeof isOd==='function'&&isOd(t)).length;
+const bOpen=bTasks.length-bDone;
+const bTaskPct=bTasks.length?Math.round(bDone/bTasks.length*100):0;
+const bItems=ps.flatMap(p=>p.items||[]);
+const bApprovedItems=bItems.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length;
+const bPlanPct=bItems.length?Math.round(bApprovedItems/bItems.length*100):0;
+const brandProgCard=R!=='client'?`<div class="card" style="margin-top:20px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap"><h2 style="margin:0">Brand progress tracking</h2>${isAllowedPage(R,'reports')?`<button class="btn sm t" onclick="S.repBrand=decodeURIComponent('${encodeURIComponent(b.name)}');go('reports')">Full analytics →</button>`:''}</div><div class="stats" style="margin-bottom:12px"><div class="stat"><span class="mono mute">Task completion</span><b>${bTaskPct}%</b><span class="mute" style="font-size:12px">${bDone} of ${bTasks.length} tasks done</span></div><div class="stat"><span class="mono mute">In progress / open</span><b>${bOpen}</b></div><div class="stat ${bOverdue?'al':''}"><span class="mono mute">Overdue tasks</span><b>${bOverdue}</b></div><div class="stat"><span class="mono mute">Content approved / published</span><b>${bPlanPct}%</b><span class="mute" style="font-size:12px">${bApprovedItems} of ${bItems.length} items</span></div></div><div style="display:grid;gap:8px"><div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>Task execution progress</span><b>${bTaskPct}%</b></div><div class="pbar" style="width:100%"><i style="width:${bTaskPct}%"></i></div></div><div><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>Content plan approval &amp; publishing</span><b>${bPlanPct}%</b></div><div class="pbar" style="width:100%"><i style="width:${bPlanPct}%"></i></div></div></div></div>`:'';
 return `${bk("S.brand=null;S.sub=null;view(false)",b.name,'Brands',[['Brands',"S.brand=null;S.sub=null;view(false)"]])}
 <div class="bh"><div class="lg">${esc(b.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="flex:1;min-width:220px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="font-size:26px">${esc(b.name)}</h1>${pill(b.status)}${own?obBadge:''}</div><div class="mute" style="font-size:13px">${esc(b.industry)} · ${esc(b.teamId)} · Account manager: ${esc(b.accountManagerId)}<br>${np?np+' social platform'+(np===1?'':'s')+' connected.':'No social platforms yet.'}${own&&obRec?.cat?` · Intake: ${esc(obRec.cat)}${obRec.act?' / '+esc(obRec.act):''}`:''}</div></div>
 ${own?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" style="border-radius:99px;border-color:var(--ink)" onclick="act('brands',${i},'edit')">Edit Brand</button><button class="btn sm" style="border-radius:99px;border-color:var(--ink)" onclick="arch(${i})">Archive Brand</button><button class="btn sm" style="border-radius:99px;color:#B5391B;border-color:#E9A494" onclick="delB(${i})">Delete Brand</button></div>`:''}</div>
 <div class="mono mute" style="text-transform:uppercase;margin-bottom:8px">Brand workspace</div><p style="margin:0 0 16px">Everything about ${esc(b.name)} in one place.</p>
-<div class="tiles">${T4.map(t=>`<button class="tile" style="background:${t[5]}" onclick="S.sub='${t[0]}';S.q='';view(false)"><span class="ti">${ic(t[2])}</span><b>${t[1]}</b><span style="color:#45454d">${t[3]}</span><span class="cnt">${t[4]}</span></button>`).join('')}</div>${linkedPlatsCard}`}
+<div class="tiles">${T4.map(t=>`<button class="tile" style="background:${t[5]}" onclick="S.sub='${t[0]}';S.q='';view(false)"><span class="ti">${ic(t[2])}</span><b>${t[1]}</b><span style="color:#45454d">${t[3]}</span><span class="cnt">${t[4]}</span></button>`).join('')}</div>${brandProgCard}${linkedPlatsCard}`}
 let arch=function(i){D.brands.rows[i].status='ARCHIVED';toast('Brand archived');view(false)};
 function delB(i){modal(`<div class="dlg"><h2>Delete this brand?</h2><p class="mute">This can’t be undone.</p><div class="ft"><button class="btn" onclick="closeM()">Keep it</button><button class="btn p" style="background:var(--et);border-color:var(--et)" onclick="S.brand=null;E_del('brands',${i})">Delete brand</button></div></div>`)}
 let subPage=function(b){const k=S.sub,map={brief:'briefs',files:'files',platforms:'platform'},nm={brief:'Brand Brief',strategy:'Content Strategy',content:'Platforms',files:'Files & Assets',platforms:'Social Media Platforms',performance:'Monthly Performance Report'};
@@ -3042,7 +3104,7 @@ const tinfo=n=>{const m=D.users.rows.filter(u=>u.teamId===n),b=D.brands.rows.fil
 function teamsPage(){const q=S.q.toLowerCase(),L=T.filter(t=>(t+TX[t].desc+TX[t].lead).toLowerCase().includes(q));
  return `<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>Teams</h1><p>Operational units: who leads them, who is in them, which brands they own and how loaded they are.</p></div>${S.role==='admin'?`<button class="btn p" onclick="teamNew()">+ New team</button>`:''}</div>
 <div class="cards">${L.map(n=>{const i=tinfo(n),x=TX[n];return `<div class="card tc"><div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><h2>${esc(n)}</h2><span class="pill ${i.o>2?'wn':'ok'}">${i.o} open tasks</span></div><span class="mute">${esc(x.desc)}</span><div class="mute" style="font-size:12px">Lead: <b style="color:var(--ink)">${esc(x.lead)}</b></div><div class="avs">${i.m.slice(0,5).map(u=>`<div class="av" title="${esc(u.fullName)}">${esc(ini2(u.fullName))}</div>`).join('')||'<span class="mute">No members</span>'}</div><div>${i.b.map(b=>`<span class="tag">${esc(b.name)}</span>`).join('')||'<span class="mute">No brands</span>'}</div><div class="dash" style="margin:2px 0"></div><div style="display:flex;justify-content:space-between;align-items:center"><span class="mute">${i.m.length} members · ${i.b.length} brands</span><button class="btn sm t" onclick="teamView(decodeURIComponent('${encodeURIComponent(n)}'))">Details</button></div></div>`}).join('')}</div>`}
-let teamView=function(n){const i=tinfo(n),x=TX[n];modal(`<div class="dlg"><h2>${esc(n)}</h2><p class="mute" style="margin:4px 0 12px">${esc(x.desc)}</p><dl class="kv"><dt>Team lead</dt><dd>${esc(x.lead)}</dd><dt>Members (${i.m.length})</dt><dd>${i.m.map(u=>`${esc(u.fullName)} <span class="mute">· ${esc(u.jobTitleId)}</span>`).join('<br>')||'—'}</dd><dt>Brands (${i.b.length})</dt><dd>${i.b.map(b=>esc(b.name)+' '+pill(b.status)).join('<br>')||'—'}</dd><dt>Open tasks</dt><dd>${TK.filter(t=>i.m.some(u=>u.fullName===t.assignee)&&!DONE4.includes(t.status)).map(t=>esc(t.title)+' '+pill(t.status)).join('<br>')||'None'}</dd></dl><div class="ft"><button class="btn p" onclick="closeM()">Close</button></div></div>`)};
+let teamView=function(n){const i=tinfo(n),x=TX[n];const perfHtml=typeof calcMemberPerf==='function'&&i.m.length?`<div style="margin-top:14px"><b style="font-size:13px;display:block;margin-bottom:6px">Team member performance</b><div class="tw"><table><thead><tr><th scope="col">Member</th><th scope="col">Open</th><th scope="col">Done</th><th scope="col">Delays</th><th scope="col">On-time %</th></tr></thead><tbody>${i.m.map(u=>{const pf=calcMemberPerf(u.fullName);return `<tr><td><b>${esc(u.fullName)}</b> <span class="mute">· ${esc(u.jobTitleId)}</span></td><td>${pf.open}</td><td>${pf.done}</td><td>${pf.delays}</td><td><b>${pf.onTime===null?'—':pf.onTime+'%'}</b></td></tr>`}).join('')}</tbody></table></div></div>`:'';modal(`<div class="dlg"><h2>${esc(n)}</h2><p class="mute" style="margin:4px 0 12px">${esc(x.desc)}</p><dl class="kv"><dt>Team lead</dt><dd>${esc(x.lead)}</dd><dt>Members (${i.m.length})</dt><dd>${i.m.map(u=>`${esc(u.fullName)} <span class="mute">· ${esc(u.jobTitleId)}</span>`).join('<br>')||'—'}</dd><dt>Brands (${i.b.length})</dt><dd>${i.b.map(b=>esc(b.name)+' '+pill(b.status)).join('<br>')||'—'}</dd><dt>Open tasks</dt><dd>${TK.filter(t=>i.m.some(u=>u.fullName===t.assignee)&&!DONE4.includes(t.status)).map(t=>esc(t.title)+' '+pill(t.status)).join('<br>')||'None'}</dd></dl>${perfHtml}<div class="ft">${isAllowedPage(S.role,'reports')?`<button class="btn" onclick="closeM();S.repTeam=decodeURIComponent('${encodeURIComponent(n)}');go('reports')">Team performance →</button>`:''}<button class="btn p" onclick="closeM()">Close</button></div></div>`)};
 function teamNew(){const U=D.users.rows.filter(u=>u.roleId!=='Client'),ck=(c,a)=>`<div class="ck">${a.map(v=>`<label><input type="checkbox" data-${c}="${esc(v)}">${esc(v)}</label>`).join('')}</div>`;
  modal(`<div class="dlg"><h2>New team</h2><p class="mute" style="margin:0 0 16px">Name it, pick a lead, then add members and brands.</p><div class="fl"><label>Team name *</label><input id="tn1"></div><div class="fl"><label>Description</label><textarea id="tn2"></textarea></div><div class="fl"><label>Team lead</label><select id="tn3">${U.map(u=>`<option value="${esc(u.fullName)}">${esc(u.fullName)}</option>`).join('')}</select></div><div class="fl"><label>Members</label>${ck('tm',U.map(u=>u.fullName))}</div><div class="fl"><label>Brands</label>${ck('tb',D.brands.rows.map(b=>b.name))}</div><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="teamSave()">Create team</button></div></div>`)}
 let teamSave=function(){const dlg=$('.ov .dlg'),el1=document.getElementById('tn1');if(!dlg||!el1||dlg._submitted)return;const n=el1.value.trim();if(!n)return toast('Team name is required');if(T.includes(n))return toast('That team already exists');
@@ -3055,7 +3117,7 @@ const NL=[{k:'content',brand:'Lumen Skincare'},{k:'tasks'},{k:'brief',brand:'Nor
 D.notifications.rows.push({title:'Lumen Skincare: strategy is waiting for the client’s decision',createdAt:'3 h ago',isRead:false,link:{k:'strategy',brand:'Lumen Skincare'}},{title:'Nord Coffee: strategy sent to the Account Manager',createdAt:'Yesterday',isRead:false,link:{k:'strategy',brand:'Nord Coffee'}});
 const DEST={strategy:'Content Strategy',content:'Platforms',brief:'Brand Brief',tasks:'Tasks',onboarding:'Brand Brief',review:'Review',requests:'Requests'};
 let goTo=function(l){const R=S.role,cl=R==='client',m={strategy:['strategy','strategy'],content:['strategy','platforms'],brief:['brief','brief'],onboarding:['onboarding','brief']}[l.k];let p='tasks',b=null,s=null;
- if(l.k==='review'||l.k==='requests'){p=l.k}
+ if(l.k==='review'||l.k==='requests'){p=isAllowedPage(R,l.k)?l.k:(R==='admin'?'workflow':'tasks')}
  else if(l.k!=='tasks'&&m){if(cl)p=m[0];else if(NAV[R].includes('brands')){p='brands';b=l.brand;s=m[1]}}
  const allowed=NAV[R]||NAV.admin;S.page=isAllowedPage(R,p)?p:allowed[0];S.brand=b;S.sub=s;S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
 (function hydrateStoredNotifs(){
@@ -3086,17 +3148,17 @@ function markAllRead(){
  toast('All notifications marked as read');
  render(false);
 }
-function notifPage(){const R=S.role,q=S.q.toLowerCase(),cb=curClientBrand();let L=D.notifications.rows.map((r,i)=>({r,i})).filter(({r})=>(!r.to||r.to.includes(R))&&(R!=='client'||(((r.title||'')+' '+(r.message||'')).includes(cb)&&!r.internal))).filter(({r})=>((r.title||'')+' '+(r.message||'')).toLowerCase().includes(q)&&(S.nf!=='unread'||!r.isRead));
- return `<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>Notifications</h1><p>Press View to jump to the screen where you handle it. <span class="tag" style="margin-left:6px">Channel: In-app notifications</span> <span class="tag lc" style="margin-left:4px">Auto-refreshes every 30s</span></p></div><button class="btn" onclick="markAllRead()">Mark all as read</button></div><div class="seg" role="group" aria-label="Filter notifications" style="width:max-content;margin:0 0 16px">${['all','unread'].map(x=>`<button class="${S.nf===x?'on':''}" aria-pressed="${S.nf===x}" onclick="S.nf='${x}';view(false)">${x==='all'?'All':'Unread'}</button>`).join('')}</div>`+
+function notifPage(){const R=S.role,q=S.q.toLowerCase();let L=D.notifications.rows.map((r,i)=>({r,i})).filter(({r})=>isNotifVisible(r)).filter(({r})=>((r.title||'')+' '+(r.message||'')).toLowerCase().includes(q)&&(S.nf!=='unread'||!r.isRead));
+ return `<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>Notifications</h1><p>Press View to jump to the screen where you handle it. <span class="tag" style="margin-left:6px">Channel: In-app notifications</span> <span class="tag lc" style="margin-left:4px">Auto-refreshes every 30s</span></p></div><div style="display:flex;gap:8px;flex-wrap:wrap">${typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode?`<button class="btn" onclick="refreshNotifications().then(()=>toast('Notifications refreshed'))">Refresh</button>`:''}<button class="btn" onclick="markAllRead()">Mark all as read</button></div></div><div class="seg" role="group" aria-label="Filter notifications" style="width:max-content;margin:0 0 16px">${['all','unread'].map(x=>`<button class="${S.nf===x?'on':''}" aria-pressed="${S.nf===x}" onclick="S.nf='${x}';view(false)">${x==='all'?'All':'Unread'}</button>`).join('')}</div>`+
  (L.length?`<div class="card" style="padding:8px 20px">${L.map(({r,i})=>`<div style="display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div style="min-width:220px;flex:1"><div style="font-weight:${r.isRead?500:700}">${esc(r.title)}</div>${r.message&&r.message!==r.title?`<div style="font-size:13px;margin-top:2px">${esc(r.message)}</div>`:''}<div class="mute" style="font-size:12px;margin-top:2px">${esc(r.createdAt)} · opens ${esc(DEST[(r.link||{k:'tasks'}).k]||'Tasks')}</div></div>${r.isRead?'<span class="pill">Read</span>':'<span class="pill in">Unread</span>'}${!r.isRead?`<button class="btn sm" onclick="markRead(${i})">Mark read</button>`:''}<button class="btn sm p" onclick="nview(${i})">View →</button></div>`).join('')}</div>`:`<div class="card empty"><span class="chip">${ic('bell')}</span><h2>All caught up</h2></div>`)}
 PAGES.notifications=notifPage;
-const _sgo=sgo;sgo=function(a){const n=D.notifications.rows.length;_sgo(a);const r=D.notifications.rows[0];if(D.notifications.rows.length>n)r.link={k:'strategy',brand:S.brand}};
+const _sgo=sgo;sgo=function(a){const n=D.notifications.rows.length;_sgo(a);const r=D.notifications.rows[0];if(D.notifications.rows.length>n){r.link={k:'strategy',brand:S.brand};saveStoredNotif(r);if(typeof updateNotifBadgeDom==='function')updateNotifBadgeDom()}};
 const _obf=obFinish;obFinish=function(){_obf();D.notifications.rows[0].link={k:'onboarding',brand:curClientBrand()}};
 /* dashboards for Content Creator, Creative and Client */
 function roleDash(){const R=S.role,me=MEN[R],mine=TK.filter(t=>t.assignee===me),open=mine.filter(t=>!DONE4.includes(t.status)).sort((a,b)=>a.eff<b.eff?-1:1),od=open.filter(isOd).length,
  S4=(a)=>`<div class="stats">${a.map(s=>`<div class="stat ${s[2]?'al':''}"><span class="mono mute">${s[0]}</span><b>${s[1]}</b></div>`).join('')}</div>`,
  hd=(_t,p)=>`<div class="ph"><div><span class="eb">${esc(ROLES[R])}</span><h1>Dashboard</h1><p>${esc(p)}</p></div></div>`;
- if(R==='client'){const cb=curClientBrand(),s=sg(cb),un=D.notifications.rows.filter(r=>!r.isRead&&r.title.includes(cb)),SL={none:'Not started',uploaded:'Being prepared',am:'Being prepared',client:'Waiting for your decision',answered:'Your answer was sent',forwarded:s.out==='approved'?'Approved':'Revision in progress'}[s.st],p=Math.round(OB.done.length/7*100);
+ if(R==='client'){const cb=curClientBrand(),s=sg(cb),un=D.notifications.rows.filter(r=>!r.isRead&&isNotifVisible(r)),SL={none:'Not started',uploaded:'Being prepared',am:'Being prepared',client:'Waiting for your decision',answered:'Your answer was sent',forwarded:s.out==='approved'?'Approved':'Revision in progress'}[s.st],p=Math.round(OB.done.length/7*100);
   return hd(0,cb+' at a glance.')+S4([['Onboarding',p+'%'],['Strategy',SL.split(' ')[0]],['Unread updates',un.length]])+`<div class="g2" style="grid-template-columns:1fr 1fr"><div class="card"><h2>Onboarding</h2><p class="mute">${OB.submitted?'Submitted. Your account manager is preparing the brief.':OB.done.length+' of 7 sections done.'}</p><div class="pbar" style="width:100%;margin:12px 0"><i style="width:${p}%"></i></div><button class="btn p" onclick="goTo({k:'onboarding'})">${OB.submitted?'View answers':'Continue onboarding'}</button></div><div class="card"><h2>Strategy</h2><p class="mute">${esc(SL)}</p><div class="dash"></div><button class="btn ${s.st==='client'?'p':''}" onclick="goTo({k:'strategy'})">${s.st==='client'?'Review & decide':'Open strategy'}</button></div></div>`}
  const extra=R==='cc'?`<div class="card"><h2>Strategy per brand</h2>${D.brands.rows.slice(0,3).map(b=>{const s=sg(b.name);return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)"><b>${esc(b.name)}</b><span class="pill ${s.st==='forwarded'&&s.out==='approved'?'ok':'wn'}">${s.st==='none'?'No strategy':s.st==='forwarded'&&s.out==='approved'?'Approved':'In flow'}</span><button class="btn sm t" onclick="goTo({k:'strategy',brand:decodeURIComponent('${encodeURIComponent(b.name)}')})">Open</button></div>`}).join('')}</div>`:`<div class="card"><h2>By status</h2>${['TODO','IN_PROGRESS','SUBMITTED','NEEDS_CHANGES','COMPLETED'].map(x=>{const c=mine.filter(t=>t.status===x).length;return `<div class="tb" style="grid-template-columns:130px 1fr 30px"><span>${lab(x)}</span><div class="bar"><i style="width:${mine.length?c/mine.length*100:0}%"></i></div><b>${c}</b></div>`}).join('')}</div>`;
  return hd(0,R==='cc'?'Your work, strategies and deadlines.':'Your tasks and deadlines.')+S4([['Open tasks',open.length],['Overdue',od,1],['Needs changes',mine.filter(t=>t.status==='NEEDS_CHANGES').length],['Completed',mine.filter(t=>t.status==='COMPLETED').length]])+`<div class="g2" style="grid-template-columns:1.3fr 1fr"><div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Up next</h2><button class="btn sm t" onclick="go('tasks')">Open My Work</button></div>${open.slice(0,4).map(t=>`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line)"><div><b>${esc(t.title)}</b><div class="mute" style="font-size:12px">${dl(t)}</div></div>${pill(t.status)}<button class="btn sm" onclick="tdet(${t.id})">Details</button></div>`).join('')||'<p class="mute">Nothing pending.</p>'}</div>${extra}</div>`}
@@ -4760,7 +4822,7 @@ const can2=(i,t)=>{
 let ens=function(){PLANS.forEach(p=>p.items.forEach(i=>{i.stage=i.stage||({REVIEW:'IN_REVIEW',APPROVED:'APPROVED'}[i.status])||'DRAFT';i.v=i.v||1;i.comments=i.comments||[];i.hist=i.hist||[]}))};
 ens();PLANS[0].items[0].stage='IN_REVIEW';PLANS[0].items[1].stage='CLIENT_REVIEW';
 function logH(i,a,r){i.hist.push({at:now(),by:ME[S.role][0],role:ROLES[S.role],a,r:r||'',v:i.v})}
-const note=(t,b,int,to,link)=>D.notifications.rows.unshift({title:t+(b?' · '+b:''),createdAt:'Just now',isRead:false,internal:!!int,to,link:link||{k:'tasks'}});const rl=n=>Object.keys(MEN).find(k=>MEN[k]===n);
+const note=(t,b,int,to,link)=>{const item={title:t+(b?' · '+b:''),brand:b||'',createdAt:'Just now',isRead:false,internal:!!int,to,link:link||{k:'tasks'}};D.notifications.rows.unshift(item);saveStoredNotif(item);if(typeof updateNotifBadgeDom==='function')updateNotifBadgeDom()};const rl=n=>Object.keys(MEN).find(k=>MEN[k]===n);
 let CHANGE_REQS=[];
 function loadItemRevisions(id){
  const f=fItem(id);if(!f)return;
@@ -5166,7 +5228,66 @@ const REQ_KIND_TO_API={'Extra content':'EXTRA_CONTENT','Plan change':'PLAN_CHANG
 const REQ_API_TO_KIND={EXTRA_CONTENT:'Extra content',PLAN_CHANGE:'Plan change',NEW_IDEA:'New idea'};
 let REQ=[{id:1,brand:CLB,kind:'Extra content',text:'Two extra stories for the winter launch week.',st:'SUBMITTED',team:'',assignee:'',reason:'',at:'2026-11-18'}];
 const RQP=s=>`<span class="pill ${{UNDER_REVIEW:'wn',ASSIGNED:'ok',ACCEPTED:'ok',REJECTED:'er',SUBMITTED:'in'}[s]}">${esc(lab(s))}</span>`;
-function reqNew(){ask('New request',[['kind','Request type','select',['Extra content','Plan change','New idea']],['text','Describe what you need','textarea']],async v=>{if(!(v.text||'').trim())return toast('Please describe the request');const cb=curClientBrand();const item={id:++IDN,brand:cb,kind:v.kind,text:v.text.trim(),st:'SUBMITTED',team:'',assignee:'',reason:'',at:TODAY};if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){try{const res=await apiCall('/client-requests',{method:'POST',body:{type:REQ_KIND_TO_API[v.kind]||'EXTRA_CONTENT',description:v.text.trim()}});if(res?.id){item._id=res.id;item.id=res.id}}catch(err){return toast(err?.message||'Could not submit request')}}REQ.unshift(item);note('New client request: '+v.kind,cb,true,['am','admin'],{k:'requests'});toast('Request submitted');view(false)})}
+let _reqRefreshAt=0;
+function applyApiClientRequests(clientReqsData){
+ if(!clientReqsData)return false;
+ const hasList=Array.isArray(clientReqsData)||Array.isArray(clientReqsData.requests)||Array.isArray(clientReqsData.clientRequests)||Array.isArray(clientReqsData.data);
+ if(!hasList)return false;
+ const rList=Array.isArray(clientReqsData)?clientReqsData:(clientReqsData.requests||clientReqsData.clientRequests||clientReqsData.data||[]);
+ const stMap={PENDING:'SUBMITTED',ACCEPTED:'ASSIGNED',REJECTED:'REJECTED'};
+ const prevById=new Map(REQ.filter(x=>x._id||x.id).map(x=>[Number(x._id||x.id),x]));
+ REQ.length=0;
+ REQ.push(...rList.map(r=>{
+  const prev=prevById.get(Number(r.id));
+  const bMatch=D.brands.rows.find(b=>Number(b._id)===Number(r.brandId));
+  const bName=r.brand?.name||bMatch?.name||prev?.brand||(S.role==='client'?curClientBrand():(BR[0]||'—'));
+  const empName=r.employee?.fullName||API_CACHE.usersById[r.employeeId]||prev?.assignee||'';
+  const bTeam=bMatch?.teamId||prev?.team||'';
+  let mappedSt=stMap[r.status]||r.status||'SUBMITTED';
+  if(mappedSt==='SUBMITTED'&&prev?.st==='UNDER_REVIEW')mappedSt='UNDER_REVIEW';
+  return {
+   _id:r.id,id:r.id,brandId:r.brandId??null,clientId:r.clientId??null,accountManagerId:r.accountManagerId??null,
+   brand:bName,kind:REQ_API_TO_KIND[r.type]||r.type||'Extra content',
+   text:r.description||'',st:mappedSt,
+   team:r.status==='ACCEPTED'?bTeam:'',assignee:empName,reason:r.rejectionReason||'',
+   at:r.createdAt?String(r.createdAt).slice(0,10):TODAY
+  };
+ }));
+ window.REQ=REQ;
+ return true;
+}
+async function refreshClientRequests(force=false){
+ if(!S.authed||S.offlineMode||typeof getApiToken!=='function'||!getApiToken())return false;
+ const nowTs=Date.now();
+ if(!force&&nowTs-_reqRefreshAt<8000)return false;
+ _reqRefreshAt=nowTs;
+ const prevSig=REQ.map(r=>`${r._id||r.id}:${r.st}:${r.text}`).join('|');
+ const data=await apiCall('/client-requests').catch(()=>null);
+ if(!applyApiClientRequests(data))return false;
+ const nextSig=REQ.map(r=>`${r._id||r.id}:${r.st}:${r.text}`).join('|');
+ if(prevSig!==nextSig&&S.page==='requests'&&!document.querySelector('.ov'))view(false);
+ return true;
+}
+window.refreshClientRequests=refreshClientRequests;
+function getAssignableTeamEmps(teamName){
+ const fromApi=API_CACHE.teamMembersByName?.[teamName];
+ if(Array.isArray(fromApi)&&fromApi.length){
+  const emps=fromApi.filter(m=>!['ADMIN','ACCOUNT_MANAGER','CLIENT'].includes(String(m.roleName||'').toUpperCase())).map(m=>m.fullName);
+  if(emps.length)return [...new Set(emps)];
+ }
+ const teamRows=D.users.rows.filter(u=>!['Client','Admin','Account Manager'].includes(u.roleId)&&u.isActive!==false&&(!teamName||u.teamId===teamName)).map(u=>u.fullName);
+ if(teamRows.length)return [...new Set(teamRows)];
+ const fallback=D.users.rows.filter(u=>!['Client','Admin','Account Manager'].includes(u.roleId)&&u.isActive!==false).map(u=>u.fullName);
+ return [...new Set(fallback.length?fallback:EMP)];
+}
+function onReqTeamChange(teamName){
+ const sel=$('#rq-emp');
+ if(!sel)return;
+ const list=getAssignableTeamEmps(teamName);
+ sel.innerHTML=list.map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('');
+}
+window.onReqTeamChange=onReqTeamChange;
+function reqNew(){ask('New request',[['kind','Request type','select',['Extra content','Plan change','New idea']],['text','Describe what you need','textarea']],v=>{const txt=(v.text||'').trim();if(!txt){toast('Please describe the request');return false}const cb=curClientBrand();const item={id:++IDN,brand:cb,kind:v.kind,text:txt,st:'SUBMITTED',team:'',assignee:'',reason:'',at:TODAY};if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){return (async()=>{try{const res=await apiCall('/client-requests',{method:'POST',body:{type:REQ_KIND_TO_API[v.kind]||'EXTRA_CONTENT',description:txt}});if(res?.id){item._id=res.id;item.id=res.id;item.brandId=res.brandId??null;item.clientId=res.clientId??S.currentUserId??null;item.accountManagerId=res.accountManagerId??null}}catch(err){const dlg=$('.ov .dlg');setDlgErr(dlg,dlg?.querySelector('[data-f="text"]'),err?.message||'Could not submit request');return false}REQ.unshift(item);window.REQ=REQ;note('New client request: '+v.kind,cb,true,['am','admin'],{k:'requests'});toast('Request submitted');return true})()}REQ.unshift(item);window.REQ=REQ;note('New client request: '+v.kind,cb,true,['am','admin'],{k:'requests'});toast('Request submitted');view(false)})}
 function reqReview(id){
  const r=REQ.find(x=>x.id===id||x._id===id);if(!r||r.st!=='SUBMITTED')return;
  r.st='UNDER_REVIEW';
@@ -5176,14 +5297,13 @@ function reqReview(id){
 }
 function reqOk(id){
  const r=REQ.find(x=>x.id===id||x._id===id);if(!r)return;
- const bObj=D.brands.rows.find(b=>b.name===r.brand);
+ const bObj=D.brands.rows.find(b=>b.name===r.brand||Number(b._id)===Number(r.brandId));
  const defTeam=(bObj&&bObj.teamId&&T.includes(bObj.teamId))?bObj.teamId:(T[0]||'');
- const teamEmps=D.users.rows.filter(u=>u.roleId!=='Client'&&u.roleId!=='Admin'&&u.isActive!==false&&(u.teamId===defTeam||!defTeam)).map(u=>u.fullName);
- const allEmps=[...new Set([...teamEmps,...EMP])];
+ const allEmps=getAssignableTeamEmps(defTeam);
  const defDate=new Date(Date.now()+7*864e5).toISOString().slice(0,10);
  modal(`<div class="dlg"><h2>Accept &amp; assign client request</h2><p class="mute" style="margin:0 0 14px">${esc(r.brand)} · ${esc(r.kind)}</p>
   <div class="pg">
-   <div class="fl"><label>Responsible team</label><select id="rq-team">${T.map(t=>`<option value="${esc(t)}" ${t===defTeam?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+   <div class="fl"><label>Responsible team</label><select id="rq-team" onchange="onReqTeamChange(this.value)">${T.map(t=>`<option value="${esc(t)}" ${t===defTeam?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
    <div class="fl"><label>Assign to employee *</label><select id="rq-emp">${allEmps.map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('')}</select></div>
    <div class="fl"><label>Priority</label><select id="rq-pr">${['LOW','MEDIUM','HIGH','URGENT'].map(p=>`<option value="${p}" ${p==='MEDIUM'?'selected':''}>${p}</option>`).join('')}</select></div>
    <div class="fl"><label>Planned deadline *</label><input id="rq-dl" type="date" value="${defDate}"></div>
@@ -5239,10 +5359,12 @@ function reqTask(id){
  toast('Task created from the request');
  view(false);
 }
-PAGES.requests=()=>{const R=S.role,q=(S.q||'').trim().toLowerCase(),mq=r=>!q||[r.text,r.brand,r.kind,r.st,r.team,r.assignee,r.reason,r.at].join(' ').toLowerCase().includes(q),u=D.users.rows.find(x=>x.fullName===MEN[R])||{},mt=[u.teamId,...T.filter(t=>TX[t]&&TX[t].lead===MEN[R])],
+PAGES.requests=()=>{refreshClientRequests();const R=S.role,q=(S.q||'').trim().toLowerCase(),mq=r=>!q||[r.text,r.brand,r.kind,r.st,r.team,r.assignee,r.reason,r.at].join(' ').toLowerCase().includes(q),u=D.users.rows.find(x=>x.fullName===MEN[R])||{},mt=[u.teamId,...T.filter(t=>TX[t]&&TX[t].lead===MEN[R])],
+ isLive=typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode,
+ refBtn=isLive?`<button class="btn" onclick="refreshClientRequests(true).then(()=>toast('Requests refreshed'))">Refresh</button>`:'',
  tb=(l,ac)=>l.length?`<div class="tw"><table><thead><tr><th scope="col">Request</th><th scope="col">Brand</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Team / assignee / reason</th><th scope="col"></th></tr></thead><tbody>${l.map(r=>`<tr><td>${esc(r.text)}<div class="mute" style="font-size:12px">${esc(r.at)}</div></td><td>${esc(r.brand)}</td><td><span class="tag">${esc(r.kind)}</span></td><td>${RQP(r.st)}</td><td>${esc(r.reason||(r.team&&r.assignee?r.team+' · '+r.assignee:r.team||r.assignee))||'—'}</td><td>${ac(r)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">'+(q?'No matching requests.':'Nothing here.')+'</p>';
- if(R==='client')return hdr('Requests','Ask for extra content, a plan change or a new idea, and track where it stands.')+`<button class="btn p" style="margin-bottom:16px" onclick="reqNew()">+ New request</button>`+crd('My requests',tb(REQ.filter(r=>r.brand===curClientBrand()&&mq(r)),()=>''));
- if(R==='am'||R==='admin')return hdr('Client requests','Review each request, mark it Under Review, assign accepted requests to the right team, or reject with a reason.')+crd('To review',tb(REQ.filter(r=>(r.st==='SUBMITTED'||r.st==='UNDER_REVIEW')&&mq(r)),r=>!(R==='am'||R==='admin')?'':`<div class="ra">${r.st==='SUBMITTED'?`<button class="btn sm" onclick="reqReview(${r.id})">Start review</button>`:''}<button class="btn sm p" onclick="reqOk(${r.id})">Accept &amp; assign</button><button class="btn sm dg" onclick="reqNo(${r.id})">Reject</button></div>`))+crd('Decided',tb(REQ.filter(r=>r.st!=='SUBMITTED'&&r.st!=='UNDER_REVIEW'&&mq(r)),()=>''));
+ if(R==='client'){const myReqs=REQ.filter(r=>(r._id?(!r.clientId||!S.currentUserId||Number(r.clientId)===Number(S.currentUserId)):r.brand===curClientBrand())&&mq(r));return hdr('Requests','Ask for extra content, a plan change or a new idea, and track where it stands.')+`<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap"><button class="btn p" onclick="reqNew()">+ New request</button>${refBtn}</div>`+crd('My requests',tb(myReqs,()=>''))}
+ if(R==='am'||R==='admin'){const mb=myBrands(),amReqs=REQ.filter(r=>(R==='admin'||r._id?(!r.accountManagerId||!S.currentUserId||Number(r.accountManagerId)===Number(S.currentUserId)||mb.includes(r.brand)):mb.includes(r.brand))&&mq(r));return hdr('Client requests','Review each request, mark it Under Review, assign accepted requests to the right team, or reject with a reason.')+(refBtn?`<div style="margin-bottom:16px">${refBtn}</div>`:'')+crd('To review',tb(amReqs.filter(r=>r.st==='SUBMITTED'||r.st==='UNDER_REVIEW'),r=>!(R==='am'||R==='admin')?'':`<div class="ra">${r.st==='SUBMITTED'?`<button class="btn sm" onclick="reqReview(${r.id})">Start review</button>`:''}<button class="btn sm p" onclick="reqOk(${r.id})">Accept &amp; assign</button><button class="btn sm dg" onclick="reqNo(${r.id})">Reject</button></div>`))+crd('Decided',tb(amReqs.filter(r=>r.st!=='SUBMITTED'&&r.st!=='UNDER_REVIEW'),()=>''))}
  return hdr('Requests','Work requested from you, and client requests assigned to your team.')+crd('Client requests assigned to my team',tb(REQ.filter(r=>(mt.includes(r.team)||r.assignee===MEN[R])&&mq(r)),r=>r.st==='ASSIGNED'?`<div class="ra"><button class="btn sm p" onclick="reqTask(${r.id})">Turn into task</button><button class="btn sm" onclick="reqItem(${r.id})">Turn into content item</button></div>`:''))};
 /* reports */
 const REP_PLATS=['INSTAGRAM','FACEBOOK','TIKTOK','LINKEDIN','YOUTUBE'];
@@ -5321,37 +5443,87 @@ function workflowTrackerCard(items){
  }).join('');
  return crd('Workflow tracking — current owner, duration & delays ('+items.length+')',`<div class="tw"><table><thead><tr><th scope="col">Content</th><th scope="col">Brand</th><th scope="col">Stage</th><th scope="col">Waiting on</th><th scope="col">Since</th><th scope="col">Delay</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
-PAGES.reports=()=>{const R=S.role,q=(S.q||'').trim().toLowerCase(),mgr=R==='am'||R==='admin',L=allI().filter(vis),mb=myBrands(),tk=TK.filter(t=>R==='admin'?true:R==='am'?(mb.includes(t.brand)||t.by===MEN.am||t.assignee===MEN.am):t.assignee===MEN[R]),dn=t=>DONE4.includes(t.status),od=isOd;
- const apiProg=API_CACHE.progress;
- const teamMem=()=>{const ts=new Set(D.brands.rows.filter(b=>mb.includes(b.name)).map(b=>b.teamId));return D.users.rows.filter(u=>u.roleId!=='Client'&&(R==='admin'||ts.has(u.teamId)||tk.some(t=>t.assignee===u.fullName))).filter(u=>!q||[u.fullName,u.email,u.roleId,u.jobTitleId,u.teamId].join(' ').toLowerCase().includes(q)).map(u=>u.fullName)};
+async function setRepFilter(kind,val){
+ if(kind==='brand')S.repBrand=val||'';
+ if(kind==='team')S.repTeam=val||'';
+ view(false);
+ if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode&&(S.role==='admin'||S.role==='am')){
+  const bId=S.repBrand?(API_CACHE.brandsByName[S.repBrand]||D.brands.rows.find(b=>b.name===S.repBrand)?._id||null):null;
+  const tId=S.repTeam?(API_CACHE.teamsByName[S.repTeam]||D.teams.rows.find(t=>t.name===S.repTeam)?._id||null):null;
+  const pQs=new URLSearchParams();if(bId)pQs.set('brandId',String(bId));
+  const tpQs=new URLSearchParams();if(bId)tpQs.set('brandId',String(bId));if(tId)tpQs.set('teamId',String(tId));
+  const [pData,tpData]=await Promise.all([
+   apiCall('/dashboard/progress'+(pQs.toString()?'?'+pQs.toString():'')).catch(()=>null),
+   apiCall('/dashboard/team-performance'+(tpQs.toString()?'?'+tpQs.toString():'')).catch(()=>null)
+  ]);
+  if(pData&&typeof pData==='object')API_CACHE.progress=pData;
+  if(tpData&&typeof tpData==='object')API_CACHE.teamPerformance=tpData;
+  if(S.page==='reports')view(false);
+ }
+}
+window.setRepFilter=setRepFilter;
+PAGES.reports=()=>{const R=S.role,q=(S.q||'').trim().toLowerCase(),mgr=R==='am'||R==='admin',mbAll=myBrands(),
+ selBrand=(mgr&&S.repBrand&&mbAll.includes(S.repBrand))?S.repBrand:'',
+ selTeam=(mgr&&S.repTeam&&T.includes(S.repTeam))?S.repTeam:'',
+ mb=selBrand?[selBrand]:mbAll,
+ L=allI().filter(([,p])=>mb.includes(p.brand)),
+ tkAll=TK.filter(t=>R==='admin'?true:R==='am'?(mbAll.includes(t.brand)||t.by===MEN.am||t.assignee===MEN.am):t.assignee===MEN[R]),
+ tk=tkAll.filter(t=>(!selBrand||t.brand===selBrand)&&(!selTeam||(D.users.rows.find(u=>u.fullName===t.assignee)?.teamId===selTeam))),
+ dn=t=>DONE4.includes(t.status),od=isOd;
+ const useApiProg=API_CACHE.progress&&!selTeam&&(!selBrand||Number(API_CACHE.progress.filters?.brandId||0)===Number(API_CACHE.brandsByName[selBrand]||0));
+ const apiProg=useApiProg?API_CACHE.progress:null;
+ const teamMem=()=>{
+  const ts=new Set(D.brands.rows.filter(b=>mb.includes(b.name)).map(b=>b.teamId));
+  const names=new Set(D.users.rows.filter(u=>u.roleId!=='Client'&&(!selTeam||u.teamId===selTeam)&&(R==='admin'||ts.has(u.teamId)||tk.some(t=>t.assignee===u.fullName))).filter(u=>!q||[u.fullName,u.email,u.roleId,u.jobTitleId,u.teamId].join(' ').toLowerCase().includes(q)).map(u=>u.fullName));
+  if(API_CACHE.teamPerformance&&Array.isArray(API_CACHE.teamPerformance.members)){
+   API_CACHE.teamPerformance.members.forEach(m=>{
+    const fn=m?.user?.fullName;
+    if(!fn)return;
+    const uRow=D.users.rows.find(u=>u.fullName===fn);
+    if(selTeam&&uRow&&uRow.teamId&&uRow.teamId!=='—'&&uRow.teamId!==selTeam)return;
+    if(q&&![fn,m.user?.email,m.user?.role,m.user?.jobTitle,uRow?.teamId].join(' ').toLowerCase().includes(q))return;
+    names.add(fn);
+   });
+  }
+  return [...names];
+ };
  const memNames=mgr?teamMem():[MEN[R]];
  const byRole={};
  memNames.forEach(n=>{const p=calcMemberPerf(n);(byRole[p.role]=byRole[p.role]||[]).push(p)});
  const perfRows=Object.entries(byRole).sort(([a],[b])=>a.localeCompare(b)).map(([roleLbl,list])=>`<tr style="background:var(--canvas)"><td colspan="7"><b style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)">${esc(roleLbl)} (${list.length})</b></td></tr>`+list.map(p=>`<tr><td><a class="lk" onclick="openD({t:'mperf',n:decodeURIComponent('${encodeURIComponent(p.name)}')})">${esc(p.name)}</a></td><td>${esc(p.role)}</td><td>${esc(p.team)}</td><td>${p.open}</td><td>${p.done}</td><td>${p.delays}</td><td><b>${p.onTime===null?'—':p.onTime+'%'}</b>${p.returned?` <span class="tag" title="Tracked separately — does not reduce on-time %">${p.returned} returned</span>`:''}</td></tr>`).join('')).join('');
  const perfT=crd(mgr?'Team performance (per individual, grouped by role)':'My performance',`<p class="mute" style="margin:0 0 10px;font-size:12px">Calculated per individual (no team aggregate score). Delivery is measured at submission; reviewer delays are excluded and returned-with-changes is tracked separately.</p><div class="tw"><table><thead><tr><th scope="col">Member</th><th scope="col">Role</th><th scope="col">Team</th><th scope="col">Open</th><th scope="col">Submitted / Done</th><th scope="col">Delays</th><th scope="col">On-time % · Returned</th></tr></thead><tbody>${perfRows||'<tr><td colspan="7" class="mute">No matching members.</td></tr>'}</tbody></table></div>`);
  const prog=crd('Client plan execution progress',PLANS.filter(p=>mb.includes(p.brand)&&(!q||(p.brand+' '+p.title).toLowerCase().includes(q))).map(p=>{const doneCount=p.items.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length,pct=p.items.length?Math.round(doneCount/p.items.length*100):0;return bar(`${p.brand} · ${p.title} (${pct}%)`,doneCount,p.items.length)}).join('')||'<p class="mute" style="margin:0">No matching plans.</p>');
+ const brandProgRows=mb.filter(bn=>!q||bn.toLowerCase().includes(q)).map(bn=>{
+  const bt=tkAll.filter(t=>t.brand===bn),bd=bt.filter(dn).length,bo=bt.filter(od).length,bpct=bt.length?Math.round(bd/bt.length*100):0;
+  const bps=PLANS.filter(p=>p.brand===bn),bit=bps.flatMap(p=>p.items||[]),bap=bit.filter(i=>['APPROVED','PUBLISHED'].includes(i.stage)).length,cpct=bit.length?Math.round(bap/bit.length*100):0;
+  const bObj=D.brands.rows.find(b=>b.name===bn)||{};
+  return `<tr><td><a class="lk" onclick="S.page='brands';S.brand=decodeURIComponent('${encodeURIComponent(bn)}');S.sub=null;render(false)"><b>${esc(bn)}</b></a></td><td>${esc(bObj.teamId||'—')}</td><td>${bd} / ${bt.length} <span class="tag">${bpct}%</span></td><td>${bt.length-bd}</td><td>${bo?`<span class="pill er">${bo}</span>`:'0'}</td><td>${bap} / ${bit.length} <span class="tag">${cpct}%</span></td></tr>`;
+ }).join('');
+ const brandProgCard=crd('Brand progress tracking',`<div class="tw"><table><thead><tr><th scope="col">Brand</th><th scope="col">Team</th><th scope="col">Tasks completed</th><th scope="col">In progress / open</th><th scope="col">Overdue</th><th scope="col">Content approved / published</th></tr></thead><tbody>${brandProgRows||'<tr><td colspan="6" class="mute">No matching brands.</td></tr>'}</tbody></table></div>`);
  if(R==='emp')return hdr('My performance','Your own on-time delivery, delays and workflow status.')+perfT+workflowTrackerCard(L.filter(([i])=>i.assignee===MEN[R]));
  if(R==='cc')return hdr('Reports','Your content, performance and workflow status.')+prog+perfT+workflowTrackerCard(L.filter(([i])=>i.assignee===MEN[R]));
  const rep=MR.filter(r=>(mgr?mb.includes(r.brand):r.brand===curClientBrand()&&r.ok&&r.sh)&&(!q||(r.brand+' '+r.month+' '+(r.ai||'')).toLowerCase().includes(q))).sort((a,b)=>b.month.localeCompare(a.month));
  if(R==='client')return hdr('Reports','Plan progress, approved & published content for '+curClientBrand()+'.')+prog+sec('Approved and published content',L.filter(([i])=>['APPROVED','PUBLISHED'].includes(i.stage)))+(rep.length?'<h2 style="margin:24px 0 12px">Monthly performance reports (shared with you)</h2>'+repHistoryTable(rep)+rep.map(r=>repCard(r,false)).join(''):'');
+ const filterBar=`<div class="card" style="margin-bottom:16px;padding:14px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Filter analytics:</b><select aria-label="Filter reports by brand" style="border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff" onchange="setRepFilter('brand',this.value)"><option value="">All ${R==='am'?'assigned':'workspace'} brands (${mbAll.length})</option>${mbAll.map(b=>`<option value="${esc(b)}" ${selBrand===b?'selected':''}>${esc(b)}</option>`).join('')}</select><select aria-label="Filter reports by team" style="border:1px solid var(--line);border-radius:10px;padding:6px 10px;background:#fff" onchange="setRepFilter('team',this.value)"><option value="">All teams (${T.length})</option>${T.map(t=>`<option value="${esc(t)}" ${selTeam===t?'selected':''}>${esc(t)}</option>`).join('')}</select>${selBrand||selTeam?`<button class="btn sm t" onclick="S.repBrand='';setRepFilter('team','')">Reset filters</button>`:''}</div>`;
  const totalTasks=apiProg?apiProg.totalTasks:tk.length;
  const completedCount=apiProg?apiProg.completedTasks:tk.filter(dn).length;
  const inProgCount=apiProg?(apiProg.inProgressTasks+apiProg.todoTasks+apiProg.submittedTasks+apiProg.inReviewTasks+apiProg.needsChangesTasks):tk.filter(t=>!dn(t)).length;
  const overdueCount=apiProg?apiProg.overdueTasks:tk.filter(od).length;
  const compRate=apiProg?apiProg.completionRate:(totalTasks?Math.round(completedCount/totalTasks*100):0);
+ const avgHours=apiProg&&apiProg.averageCompletionTime!=null?`${apiProg.averageCompletionTime}h`:null;
  const awaitReviewCount=L.filter(([i])=>i.stage==='IN_REVIEW'||i.stage==='CLIENT_REVIEW').length;
  const approvedPubItems=L.filter(([i])=>['APPROVED','PUBLISHED'].includes(i.stage));
  const scopedCrs=CHANGE_REQS.filter(cr=>mb.includes(cr.brand));
- const summaryCards=`<div class="stats" style="margin-bottom:16px"><div class="stat"><span class="mono mute">Completed tasks</span><b>${completedCount}</b></div><div class="stat"><span class="mono mute">In progress / open</span><b>${inProgCount}</b></div><div class="stat ${overdueCount?'al':''}"><span class="mono mute">Overdue tasks</span><b>${overdueCount}</b></div><div class="stat"><span class="mono mute">Awaiting review</span><b>${awaitReviewCount}</b></div><div class="stat"><span class="mono mute">Approved / published</span><b>${approvedPubItems.length}</b></div><div class="stat"><span class="mono mute">Completion rate</span><b>${compRate}%</b></div></div>`;
+ const summaryCards=`<div class="stats" style="margin-bottom:16px"><div class="stat"><span class="mono mute">Completed tasks</span><b>${completedCount}</b></div><div class="stat"><span class="mono mute">In progress / open</span><b>${inProgCount}</b></div><div class="stat ${overdueCount?'al':''}"><span class="mono mute">Overdue tasks</span><b>${overdueCount}</b></div><div class="stat"><span class="mono mute">Awaiting review</span><b>${awaitReviewCount}</b></div><div class="stat"><span class="mono mute">Approved / published</span><b>${approvedPubItems.length}</b></div><div class="stat"><span class="mono mute">Completion rate</span><b>${compRate}%</b>${avgHours?`<span class="mute" style="font-size:11px">Avg time: ${esc(avgHours)}</span>`:''}</div></div>`;
  const st={};if(apiProg){[['TODO',apiProg.todoTasks],['IN_PROGRESS',apiProg.inProgressTasks],['SUBMITTED',apiProg.submittedTasks],['IN_REVIEW',apiProg.inReviewTasks],['NEEDS_CHANGES',apiProg.needsChangesTasks],['COMPLETED',apiProg.completedTasks],['CANCELLED',apiProg.cancelledTasks]].forEach(([k,v])=>{if(v>0)st[k]=v})}else{tk.forEach(t=>st[t.status]=(st[t.status]||0)+1)}
  const odList=tk.filter(od);
  const odCard=crd('Overdue tasks ('+overdueCount+')',odList.length?`<div class="tw"><table><thead><tr><th scope="col">Task</th><th scope="col">Brand</th><th scope="col">Assignee</th><th scope="col">Deadline</th><th scope="col">Status</th></tr></thead><tbody>${odList.map(t=>`<tr><td><a class="lk" onclick="tdet(${t.id})">${esc(t.title)}</a></td><td>${esc(t.brand)}</td><td>${esc(t.assignee)}</td><td>${dl(t)}</td><td>${pill(t.status)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">No overdue tasks right now.</p>');
  const wl={};tk.filter(t=>!dn(t)).forEach(t=>wl[t.assignee]=(wl[t.assignee]||0)+1);const ac={};L.forEach(([i])=>i.hist.forEach(h=>ac[h.a]=(ac[h.a]||0)+1));
  if(scopedCrs.length){ac['Client change requests (total)']=scopedCrs.length;const pCrCnt=scopedCrs.filter(c=>c.status==='PENDING').length;if(pCrCnt)ac['Client change requests (pending)']=pCrCnt}
- return hdr('Reports & analytics',R==='am'?'Live workspace analytics for your assigned brands (tasks, content plans, approvals, change requests & workload).':'Live workspace analytics across all brands (tasks, content plans, approvals, change requests & workload).')+summaryCards+prog+crd('Tasks by status · '+completedCount+' completed · '+overdueCount+' overdue',Object.entries(st).map(([k,v])=>bar(lab(k),v,totalTasks)).join('')||'<p class="mute" style="margin:0">No tasks.</p>')+odCard+crd('Content awaiting review & workflow stages',Object.keys(STG).map(s=>bar(STG[s],L.filter(([i])=>i.stage===s).length,L.length)).join(''))+sec('Approved and published content',approvedPubItems)+crd('Approval & change-request activity',Object.entries(ac).map(([k,v])=>bar(k,v,Math.max(L.length,scopedCrs.length,1))).join('')||'<p class="mute" style="margin:0">No decisions yet.</p>')+crd('Workload by employee (open tasks)',Object.entries(wl).map(([k,v])=>bar(k,v,tk.length)).join('')||'<p class="mute" style="margin:0">No open tasks.</p>')+crd('Workload by team',(()=>{const w={};tk.filter(t=>!dn(t)).forEach(t=>{const u=D.users.rows.find(x=>x.fullName===t.assignee),k=(u&&u.teamId)||'No team';w[k]=(w[k]||0)+1});return Object.entries(w).map(([k,v])=>bar(k,v,tk.length)).join('')||'<p class="mute" style="margin:0">No open tasks.</p>'})())+perfT+workflowTrackerCard(L)
+ return hdr('Reports & analytics',R==='am'?'Live workspace analytics for your assigned brands (tasks, content plans, approvals, change requests & workload).':'Live workspace analytics across all brands (tasks, content plans, approvals, change requests & workload).')+filterBar+summaryCards+brandProgCard+prog+crd('Tasks by status · '+completedCount+' completed · '+overdueCount+' overdue',Object.entries(st).map(([k,v])=>bar(lab(k),v,totalTasks)).join('')||'<p class="mute" style="margin:0">No tasks.</p>')+odCard+crd('Content awaiting review & workflow stages',Object.keys(STG).map(s=>bar(STG[s],L.filter(([i])=>i.stage===s).length,L.length)).join(''))+sec('Approved and published content',approvedPubItems)+crd('Approval & change-request activity',Object.entries(ac).map(([k,v])=>bar(k,v,Math.max(L.length,scopedCrs.length,1))).join('')||'<p class="mute" style="margin:0">No decisions yet.</p>')+crd('Workload by employee (open tasks)',Object.entries(wl).map(([k,v])=>bar(k,v,tk.length)).join('')||'<p class="mute" style="margin:0">No open tasks.</p>')+crd('Workload by team',(()=>{const w={};tk.filter(t=>!dn(t)).forEach(t=>{const u=D.users.rows.find(x=>x.fullName===t.assignee),k=(u&&u.teamId)||'No team';w[k]=(w[k]||0)+1});return Object.entries(w).map(([k,v])=>bar(k,v,tk.length)).join('')||'<p class="mute" style="margin:0">No open tasks.</p>'})())+perfT+workflowTrackerCard(L)
  +`<h2 style="margin:24px 0 12px">Monthly performance reports <span class="mute" style="font-size:13px;font-weight:400">(separate CSV/Excel import — social metrics)</span></h2>${R==='am'?`<div class="card" style="margin-bottom:16px"><b>Upload the monthly Meta performance file (CSV / Excel)</b><p class="mute" style="margin:4px 0 10px">Social performance metrics (${MET.join(', ')}) come only from this monthly export — no automatic Meta sync. You review the numbers before anything is saved.</p><input type="file" accept=".csv,.xlsx,.xls,.tsv,.txt" onchange="repUp(this.files[0])"></div>`:''}`+repHistoryTable(rep)+rep.map(r=>repCard(r,R==='am')).join('')};
 Object.assign(N,{workflow:['Workflow','check'],review:['Review','check'],calendar:['Calendar','cal'],requests:['Requests','clip'],reports:['Reports','bolt']});
-{const add=(r,l)=>{const a=NAV[r];a.splice(a.indexOf('account'),0,...l)};add('admin',['workflow','calendar','requests','reports']);add('am',['review','calendar','requests','reports']);add('cc',['review','requests','reports']);add('emp',['review','requests','reports']);add('client',['review','requests','reports'])}
+{const add=(r,l)=>{const a=NAV[r];a.splice(a.indexOf('account'),0,...l)};add('admin',['workflow','calendar','reports']);add('am',['review','calendar','requests','reports']);add('cc',['reports']);add('emp',['reports']);add('client',['review','requests','reports'])}
 const _v3=view;view=function(sk=true){enforceRoleRoute();ens();return _v3(sk)};
 
 /* ===== v10: gaps found on re-check ===== */
@@ -5385,13 +5557,12 @@ function kp(){const R=S.role,cb=curClientBrand(),mb=myBrands(),L=allI().filter(v
  briefsNeed=D.briefs.rows.filter(b=>mb.includes(b.brandId)&&['GENERATED','NEEDS_CHANGES','FAILED'].includes(b.status)).length,
  plansNeed=pr.filter(p=>(p.status||'DRAFT')==='IN_REVIEW').length,
  clRepCnt=MR.filter(r=>r.brand===cb&&r.ok&&r.sh).length,
- clNotifCnt=D.notifications.rows.filter(x=>!x.isRead&&x.title.includes(cb)&&!x.internal).length,
+ clNotifCnt=D.notifications.rows.filter(x=>!x.isRead&&isNotifVisible(x)).length,
  empPerf=calcMemberPerf(MEN[R]),
  t=R==='admin'?[
   ['Content awaiting review',n('IN_REVIEW')+n('CLIENT_REVIEW'),"go('workflow')"],
   ['Approved / published',n('APPROVED')+n('PUBLISHED'),"go('workflow')"],
   ['Overdue tasks',odCnt,"S.ts='all';go('tasks')"],
-  ['Open client requests',rq,"go('requests')"],
   ['Plan completion',pc,"go('reports')"]
  ]
  :R==='am'?[
@@ -5414,7 +5585,7 @@ function kp(){const R=S.role,cb=curClientBrand(),mb=myBrands(),L=allI().filter(v
   ['My open tasks',tk.filter(x=>!dn(x)).length,"S.tw='mine';go('tasks')"],
   ['Upcoming deadlines',up.length,"S.tw='mine';go('tasks')"],
   ['Overdue',od.length,"S.tw='mine';go('tasks')"],
-  ['Returned with changes',n('CHANGES_REQUESTED')+tk.filter(x=>x.status==='NEEDS_CHANGES').length,"go('review')"],
+  ['Returned with changes',n('CHANGES_REQUESTED')+tk.filter(x=>x.status==='NEEDS_CHANGES').length,"S.tw='mine';S.ts='NEEDS_CHANGES';go('tasks')"],
   ['Completed',cd,"S.tw='mine';S.ts='COMPLETED';go('tasks')"],
   ['On-time delivery',empPerf.onTime===null?'—':empPerf.onTime+'%',"go('reports')"]
  ];
@@ -5524,7 +5695,7 @@ async function subDone(send){const d=S.det,A=S.sd;if(!d||!A||A._submitted)return
 {const _i3=itemDet;itemDet=function(id){const b=_i3(id);if(!b)return b;const i=fItem(id)[0],ed=['cc','am','admin'].includes(S.role)&&i.stage!=='PUBLISHED';
  return b+`<div class="card" style="margin-top:16px"><h2 style="margin-bottom:6px">Files & links (${(i.atts||[]).length})</h2>${attList(i.atts)||'<p class="mute" style="margin:0">Nothing attached yet.</p>'}${ed?`<button class="btn sm p" style="margin-top:12px" onclick="openSub('item',${id})">+ Add files or links</button>`:''}</div>`}}
 /* ===== v11: demo data survives a refresh ===== */
-const SK='agency-clean-demo-2026-11-23';
+const SK='agency-clean-demo-2026-12-10';
 function sv(){try{localStorage.setItem(SK,JSON.stringify({rows:Object.fromEntries(Object.keys(D).filter(k=>D[k]&&Array.isArray(D[k].rows)).map(k=>[k,D[k].rows])),PLANS,REQ,MR,WRK,TK,TASKS,T,TX,IDN}))}catch{if(!window._qw){window._qw=1;toast('Browser storage is full — remove large files to keep saving')}}}
 function ld(){try{const o=JSON.parse(localStorage.getItem(SK)||'null');if(!o)return;const rp=(x,y)=>{x.length=0;x.push(...y)};Object.keys(o.rows).forEach(k=>{if(D[k])D[k].rows=o.rows[k]});rp(PLANS,o.PLANS);rp(TK,o.TK);rp(TASKS,o.TASKS);rp(T,o.T);Object.keys(TX).forEach(k=>delete TX[k]);Object.assign(TX,o.TX);REQ=o.REQ;MR=o.MR;if(o.WRK)WRK=o.WRK;IDN=o.IDN}catch{/* ignore */}}
 ld();
@@ -5741,6 +5912,31 @@ async function hydrateFromBackend(prefetchedMe){
      if(rName!=='CLIENT'&&rName!=='ADMIN')EMP.push(u.fullName);
     });
    }
+  }else if(teamsData||teamPerfData){
+   const seenUsers=new Map();
+   Object.entries(API_CACHE.teamMembersByName||{}).forEach(([tName,list])=>{
+    (list||[]).forEach(m=>{
+     if(!m?.fullName)return;
+     const rName=String(m.roleName||'EMPLOYEE').toUpperCase();
+     const rLabel=(rName==='EMPLOYEE'&&/content\s*creator/i.test(m.jobTitle||''))?'Content Creator':(ROLE_API_TO_LABEL[rName]||rName);
+     seenUsers.set(m.fullName,{_id:m.id||null,fullName:m.fullName,email:m.email||'',roleId:rLabel,jobTitleId:m.jobTitle||rLabel,teamId:tName,isActive:true});
+    });
+   });
+   if(Array.isArray(teamPerfData?.members)){
+    teamPerfData.members.forEach(pm=>{
+     const u=pm?.user;
+     if(!u?.fullName||seenUsers.has(u.fullName))return;
+     const rName=String(u.role||'EMPLOYEE').toUpperCase();
+     const rLabel=(rName==='EMPLOYEE'&&/content\s*creator/i.test(u.jobTitle||''))?'Content Creator':(ROLE_API_TO_LABEL[rName]||rName);
+     if(u.id){API_CACHE.usersByName[u.fullName]=u.id;API_CACHE.usersById[u.id]=u.fullName}
+     seenUsers.set(u.fullName,{_id:u.id||null,fullName:u.fullName,email:u.email||'',roleId:rLabel,jobTitleId:u.jobTitle||rLabel,teamId:'—',isActive:true});
+    });
+   }
+   if(seenUsers.size){
+    D.users.rows=[...seenUsers.values()];
+    EMP.length=0;
+    D.users.rows.forEach(u=>{if(!['Client','Admin','Account Manager'].includes(u.roleId))EMP.push(u.fullName)});
+   }
   }
   if(brandsData){
    const bList=Array.isArray(brandsData)?brandsData:(brandsData.brands||[]);
@@ -5916,21 +6112,7 @@ async function hydrateFromBackend(prefetchedMe){
    API_CACHE.teamPerformance=teamPerfData;
   }
   if(clientReqsData){
-   const rList=Array.isArray(clientReqsData)?clientReqsData:(clientReqsData.requests||clientReqsData.clientRequests||clientReqsData.data||[]);
-   REQ.length=0;
-   REQ.push(...rList.map(r=>{
-    const bName=D.brands.rows.find(b=>b._id===r.brandId)?.name||BR[0]||'—';
-    const empName=r.employee?.fullName||API_CACHE.usersById[r.employeeId]||'';
-    const bTeam=D.brands.rows.find(b=>b._id===r.brandId)?.teamId||'';
-    const stMap={PENDING:'SUBMITTED',ACCEPTED:'ASSIGNED',REJECTED:'REJECTED'};
-    return {
-     _id:r.id,id:r.id,brand:bName,kind:REQ_API_TO_KIND[r.type]||r.type||'Extra content',
-     text:r.description||'',st:stMap[r.status]||r.status||'SUBMITTED',
-     team:r.status==='ACCEPTED'?bTeam:'',assignee:empName,reason:r.rejectionReason||'',
-     at:r.createdAt?String(r.createdAt).slice(0,10):TODAY
-    };
-   }));
-   window.REQ=REQ;
+   applyApiClientRequests(clientReqsData);
   }
   if(changeReqsData){
    const crList=Array.isArray(changeReqsData)?changeReqsData:(changeReqsData.changeRequests||changeReqsData.data||[]);
@@ -6045,8 +6227,9 @@ doLogin=async function(){
   }
   if(err?.status===401||err?.status===423){
    const em=v.email.trim().toLowerCase();
-   const brandMatch=D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===em);
-   if(brandMatch&&checkDemoPw(em,v.password)){
+   const hasLocalUser=Boolean(DEMO_ACCOUNTS[em]||D.brands.rows.some(b=>String(b.email||'').trim().toLowerCase()===em)||D.users.rows.some(u=>String(u.email||'').trim().toLowerCase()===em));
+   if(hasLocalUser&&checkDemoPw(em,v.password)){
+    clearLoginFailures(em);
     S.busy=false;
     S.offlineMode=true;
     clearApiTokens();
@@ -6092,7 +6275,7 @@ function applyApiNotifications(notifsData){
       ?{k:'review',brand:brandFromData||BR[0]||''}
       :{k:'tasks'};
   return {
-   _id:n.id,title,message,type:n.type||'',
+   _id:n.id,title,message,type:n.type||'',brand:brandFromData||'',
    createdAt:n.createdAt?String(n.createdAt).slice(0,16).replace('T',' '):'just now',
    isRead:Boolean(n.isRead),link
   };
@@ -6107,8 +6290,7 @@ function applyApiNotifications(notifsData){
 function updateNotifBadgeDom(){
  const btn=document.getElementById('top-notif-btn');
  if(!btn)return;
- const cb=curClientBrand();
- const un=D.notifications.rows.filter(n=>!n.isRead&&(!n.to||n.to.includes(S.role))&&(S.role!=='client'||(n.title.includes(cb)&&!n.internal))).length;
+ const un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
  btn.innerHTML=ic('bell')+(un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:'');
 }
 async function refreshNotifications(){
@@ -6970,7 +7152,7 @@ async function saveMailCfg(){
  }
 }
 
-const isStaticHostErr=err=>!err?.status||err.status===404||err.status===405||err.status===502||err.status===503||(err.status===500&&/^POST \/auth\/forgot-password failed \(500\)$/.test(String(err.message||'')));
+const isStaticHostErr=err=>!err?.status||err.status===404||err.status===405||err.status>=500;
 
 async function doForgot(){
  const v=Object.fromEntries([...document.querySelectorAll('[data-f]')].map(i=>[i.dataset.f,i.value]));
@@ -7124,12 +7306,16 @@ async function doResetPassword(){
  if(!S.resetToken)S.err.form='Your reset authorization is missing or expired. Verify your email code again.';
  if(Object.keys(S.err).length)return render();
  if(S._demoOtp||String(S.resetToken).startsWith('demo-reset-token-')){
-  saveDemoPw(S.resetEmail||S.otpEmail||S.forgotEmail,S.newPassword);
+  const targetEmail=String(S.resetEmail||S.otpEmail||S.forgotEmail||'').trim().toLowerCase();
+  saveDemoPw(targetEmail,S.newPassword);
+  clearLoginFailures(targetEmail);
+  logAuthEvent('PASSWORD_RESET_UNLOCK',targetEmail,'Password reset and login lockout cleared');
   S._demoOtp='';
-  S.loginNotice='Your password has been reset successfully. Please log in with your new password.';
+  S.loginEmail=targetEmail;
+  S.loginNotice='Your password has been reset and your account has been unlocked. Please log in with your new password.';
   S.authed=false;
   S.auth='login';
-  S.forgotEmail=S.resetEmail||S.forgotEmail;
+  S.forgotEmail=targetEmail;
   S.otp='';
   S.sent=0;
   S.resetToken='';
@@ -7145,13 +7331,17 @@ async function doResetPassword(){
  render();
  try{
   await apiCall('/auth/reset-password',{method:'POST',body:{resetToken:S.resetToken,newPassword:S.newPassword},auth:false});
-  saveDemoPw(S.resetEmail||S.otpEmail||S.forgotEmail,S.newPassword);
+  const targetEmail=String(S.resetEmail||S.otpEmail||S.forgotEmail||'').trim().toLowerCase();
+  saveDemoPw(targetEmail,S.newPassword);
+  clearLoginFailures(targetEmail);
+  logAuthEvent('PASSWORD_RESET_UNLOCK',targetEmail,'Password reset and login lockout cleared');
   document.querySelectorAll('.orvia-mail-pop').forEach(e=>e.remove());
   S.busy=false;
-  S.loginNotice='Your password has been reset successfully. Please log in with your new password.';
+  S.loginEmail=targetEmail;
+  S.loginNotice='Your password has been reset and your account has been unlocked. Please log in with your new password.';
   S.authed=false;
   S.auth='login';
-  S.forgotEmail=S.resetEmail||S.forgotEmail;
+  S.forgotEmail=targetEmail;
   S.otp='';
   S.sent=0;
   S.resetToken='';

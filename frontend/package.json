@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:demo": "vite build --config vite.demo.config.js",
     "build:dev-static": "vite build --config vite.dev-static.config.js",
+    "preview:demo": "node serve-demo.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

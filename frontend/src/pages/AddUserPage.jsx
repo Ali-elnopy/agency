@@ -146,11 +146,14 @@ export default function AddUserPage({ onBack, onSaved }) {
         teamId: form.teamId ? Number(form.teamId) : null,
       });
 
+      const canSignIn = Boolean(created?.canLogin) || !created?.isMock;
+
       setCredentials({
         fullName: created?.fullName || form.fullName.trim(),
         email: created?.email || form.email.trim().toLowerCase(),
-        password: created?.isMock ? '' : password,
-        isDemo: Boolean(created?.isMock),
+        password: canSignIn ? password : '',
+        isDemo: Boolean(created?.isMock) && !canSignIn,
+        localAccount: Boolean(created?.isMock) && canSignIn,
       });
 
       setForm(EMPTY_FORM);
@@ -423,6 +426,7 @@ export default function AddUserPage({ onBack, onSaved }) {
         email={credentials?.email}
         password={credentials?.password}
         isDemo={credentials?.isDemo}
+        localAccount={credentials?.localAccount}
         onClose={closeCredentials}
       />
 

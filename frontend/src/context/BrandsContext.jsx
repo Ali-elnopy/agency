@@ -18,6 +18,8 @@ import {
   updateBrand as updateBrandApi,
 } from '../services/brands';
 import { apiRequest } from '../services/http';
+import { registerMockAccount } from '../services/mockAccounts';
+import { generateTemporaryPassword } from '../utils/credentials';
 import {
   createContentItemApi,
   deleteContentItemApi,
@@ -483,7 +485,18 @@ export function BrandsProvider({ children }) {
         };
 
         setBrands((prev) => [brand, ...prev]);
-        return brand;
+
+        // Create the client's demo login as well, so the temporary password
+        // shown on the success screen really works on the sign-in page.
+        const temporaryPassword = generateTemporaryPassword();
+        registerMockAccount({
+          email: input.clientEmail,
+          password: temporaryPassword,
+          fullName: input.clientName || name,
+          role: 'CLIENT',
+        });
+
+        return { brand, clientTemporaryPassword: temporaryPassword };
       }
 
       const created = await createBrandApi(input);

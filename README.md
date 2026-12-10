@@ -13,10 +13,14 @@ On the sign-in screen press **“Log in to ORVIA”** to enter with the demo ses
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Admin | `admin@orvia.com` | `Password123!` |
-| Account Manager | `am@orvia.com` | `Password123!` |
-| Content Creator | `employee@orvia.com` | `Password123!` |
-| Client | `client@orvia.com` | `Password123!` |
+| Admin | `admin@orvia.com` | `Admin123456!` |
+| Account Manager | `am@orvia.com` | `Manager123456!` |
+| Content Creator | `cc@orvia.com` | `Creator123456!` |
+| Client | `client@orvia.com` | `Client123456!` |
+
+Accounts created from **Users → New user** or **Brands → New brand** are saved in
+the browser together with their generated password, so the credentials shown on
+screen can be used on the sign-in page — including after a page refresh.
 
 To rebuild the single-file demo bundle locally, run `npm run build:demo` inside `frontend/`.
 

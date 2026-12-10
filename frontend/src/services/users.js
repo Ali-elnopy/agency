@@ -1,5 +1,6 @@
 import { ApiError, apiRequest } from './http';
 import { changeMockPassword, isMockApiEnabled } from './api';
+import { registerMockAccount } from './mockAccounts';
 import { getAccessToken, getStoredUser } from './tokenStorage';
 import { DIRECTORY_STATS, DIRECTORY_USERS } from '../data/users';
 import { RBAC_ROLES } from '../data/rbac';
@@ -338,8 +339,16 @@ export async function createUser({
 
     mockUsers.unshift(created);
 
-    // Nothing was written to the API: the account cannot sign in.
-    return { ...created, isMock: true };
+    // Keep the browser demo login working: the credentials shown in the modal
+    // must be accepted by the sign-in form on this device.
+    const savedAccount = registerMockAccount({
+      email,
+      password,
+      fullName,
+      role: roleName,
+    });
+
+    return { ...created, isMock: true, canLogin: Boolean(savedAccount) };
   }
 }
 

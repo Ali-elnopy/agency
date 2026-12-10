@@ -655,10 +655,11 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
       { id: 302, _id: 302, contentItemId: 401, title: 'Review: ' + item.title, kind: 'REVIEW', status: 'TODO', priority: 'HIGH', assignee: 'Omar Haddad', by: 'Omar Haddad', brand: 'Lumen Skincare', ctx: [item.title], planned: '2026-11-26', eff: '2026-11-26', desc: '', after: 301 },
     );
 
-    // 1. Employee (Karim) logs in -> can access Review page & send DRAFT to IN_REVIEW
+    // 1. Employee (Karim) logs in -> Review & Requests pages hidden, sends DRAFT to IN_REVIEW from task/item workflow
     loginAs('karim@agency-clean.co', 'Creative123456!');
     await vi.waitFor(() => expect(window.S.role).toBe('emp'));
-    expect(window.NAV.emp).toContain('review');
+    expect(window.NAV.emp).not.toContain('review');
+    expect(window.NAV.emp).not.toContain('requests');
     await window.mv(item.id, 'IN_REVIEW');
     expect(item.stage).toBe('IN_REVIEW');
     expect(calls.some((c) => c.method === 'POST' && c.path === '/tasks/301/submit')).toBe(true);
@@ -2596,5 +2597,74 @@ describe('ORVIA End-to-End User Stories & Edge-Case Verification', () => {
     await vi.waitFor(() => {
       expect(calls.some((c) => c.method === 'POST' && c.path === '/strategies/15/versions/42/approve')).toBe(true);
     });
+  });
+
+  it('39. Admin lockout recovery via Forgot Password + role page restrictions (no Review/Requests for CC & Employees, no Requests for Admin)', async () => {
+    // 1. Lock Admin account after 5 wrong attempts
+    for (let i = 0; i < 4; i++) {
+      loginAs('admin@orvia.com', 'WrongAdminPass1!');
+      await vi.waitFor(() => {
+        expect(window.S.err.password).toBe('Invalid email or password.');
+        expect(window.S.authed).toBe(false);
+      });
+    }
+    loginAs('admin@orvia.com', 'WrongAdminPass1!');
+    await vi.waitFor(() => {
+      expect(window.S.err.password).toContain('temporarily locked');
+      expect(window.S.authed).toBe(false);
+    });
+    expect(document.getElementById('app')?.textContent || '').toContain('Reset & unlock');
+
+    // 2. Reset password via Forgot Password -> OTP -> Reset -> unlocks immediately
+    window.S.auth = 'forgot';
+    window.S.forgotEmail = 'admin@orvia.com';
+    window.render(false);
+    document.querySelector('[data-f="email"]').value = 'admin@orvia.com';
+    await window.doForgot();
+    expect(window.S.auth).toBe('verify');
+    expect(window.S._demoOtp).toMatch(/^\d{6}$/);
+
+    document.querySelector('[data-f="otp"]').value = window.S._demoOtp;
+    await window.doVerifyOtp();
+    expect(window.S.auth).toBe('resetPassword');
+
+    document.querySelector('[data-f="newPassword"]').value = 'NewAdminPassword123!';
+    document.querySelector('[data-f="confirmPassword"]').value = 'NewAdminPassword123!';
+    await window.doResetPassword();
+    expect(window.S.auth).toBe('login');
+    expect(window.AUTH_LOCKOUT['admin@orvia.com']).toBeUndefined();
+
+    // 3. Sign in with new Admin password succeeds immediately; Admin has NO Requests page
+    loginAs('admin@orvia.com', 'NewAdminPassword123!');
+    await vi.waitFor(() => {
+      expect(window.S.authed).toBe(true);
+      expect(window.S.role).toBe('admin');
+    });
+    expect(window.NAV.admin).not.toContain('requests');
+    expect(window.isAllowedPage('admin', 'requests')).toBe(false);
+    window.go('requests');
+    expect(window.S.page).toBe('dashboard');
+
+    // 4. Content Creator has neither Review nor Requests
+    window.logout();
+    loginAs('cc@orvia.com', 'Creator123456!');
+    await vi.waitFor(() => expect(window.S.role).toBe('cc'));
+    expect(window.NAV.cc).not.toContain('review');
+    expect(window.NAV.cc).not.toContain('requests');
+    window.go('review');
+    expect(window.S.page).toBe('dashboard');
+    window.go('requests');
+    expect(window.S.page).toBe('dashboard');
+
+    // 5. Employee (Creative) has neither Review nor Requests
+    window.logout();
+    loginAs('employee@orvia.com', 'Creative123456!');
+    await vi.waitFor(() => expect(window.S.role).toBe('emp'));
+    expect(window.NAV.emp).not.toContain('review');
+    expect(window.NAV.emp).not.toContain('requests');
+    window.go('review');
+    expect(window.S.page).toBe('dashboard');
+    window.go('requests');
+    expect(window.S.page).toBe('dashboard');
   });
 });

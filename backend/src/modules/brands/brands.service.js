@@ -1,9 +1,9 @@
 
-import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 
 import { BrandsModel } from './brands.model.js';
 import { ApiError } from '../../utils/ApiError.js';
+import { generateTemporaryPassword } from '../../utils/password.js';
 
 const BRAND_STATUSES = new Set([
   'active',
@@ -188,7 +188,7 @@ export const BrandsService = {
       throw new ApiError(500, 'CLIENT role is not configured');
     }
 
-    const temporaryPassword = randomBytes(32).toString('hex');
+    const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
 
     const brandData = {

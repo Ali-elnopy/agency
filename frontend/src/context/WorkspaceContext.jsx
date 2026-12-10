@@ -10,6 +10,7 @@ import {
 } from '../data/workspace';
 import { apiRequest } from '../services/http';
 import { getJobTitleOptions } from '../services/meta';
+import { registerMockAccount } from '../services/mockAccounts';
 import { generateTemporaryPassword } from '../utils/credentials';
 
 /* The workspace is backed by the Express API. The single-file demo build
@@ -530,6 +531,7 @@ export function WorkspaceProvider({ children }) {
       const email = String(input.email ?? '').trim().toLowerCase();
       const phone = input.phone ? String(input.phone).trim() : null;
       const teamId = input.teamId ? Number(input.teamId) : null;
+      const password = String(input.password || '').trim() || generateTemporaryPassword();
 
       if (demo) {
         const member = {
@@ -548,10 +550,16 @@ export function WorkspaceProvider({ children }) {
         };
 
         setUsers((prev) => [member, ...prev]);
-        return { ...member, isDemo: true };
-      }
 
-      const password = String(input.password || '').trim() || generateTemporaryPassword();
+        registerMockAccount({
+          email,
+          password,
+          fullName,
+          role: roleName,
+        });
+
+        return { ...member, isDemo: true, canLogin: true, tempPassword: password };
+      }
 
       const body = {
         fullName,

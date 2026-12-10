@@ -38,6 +38,7 @@ export default function CredentialsModal({
   email = '',
   password = '',
   isDemo = false,
+  localAccount = false,
   warning = '',
   onClose,
 }) {
@@ -78,7 +79,9 @@ export default function CredentialsModal({
       subtitle={
         demo
           ? 'This browser is running in demo mode, so no server account was created.'
-          : `Share these credentials with ${fullName || 'the new member'}.`
+          : localAccount
+            ? 'Demo mode: this account is saved in this browser and can sign in on this device.'
+            : `Share these credentials with ${fullName || 'the new member'}.`
       }
       icon={demo ? '#i-alert' : '#i-shield'}
       iconColor={demo ? 'amber' : 'green'}
@@ -104,8 +107,9 @@ export default function CredentialsModal({
           <div className="cred-alert" role="status">
             <strong>This password is shown only once.</strong>
             <p>
-              Copy it now. If it is lost, use “Forgot password” on the sign-in screen or set a new
-              password from the user directory.
+              {localAccount
+                ? 'Copy it now, then sign out and sign in with this email and password to confirm the new account works.'
+                : 'Copy it now. If it is lost, use “Forgot password” on the sign-in screen or set a new password from the user directory.'}
             </p>
           </div>
 
@@ -139,8 +143,9 @@ export default function CredentialsModal({
           )}
 
           <p className="cred-note">
-            The member can change this password after signing in. Passwords are stored hashed, so
-            nobody can read them back later — not even an administrator.
+            {localAccount
+              ? 'Demo mode: the account is stored in this browser only. Use the same browser to sign in; the password cannot be recovered after it is cleared.'
+              : 'The member can change this password after signing in. Passwords are stored hashed, so nobody can read them back later — not even an administrator.'}
           </p>
         </>
       )}

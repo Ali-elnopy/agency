@@ -1,5 +1,6 @@
 import { ApiError, apiRequest } from './http';
 import { clearSession, getAccessToken, setSession } from './tokenStorage';
+import { findMockAccount, updateMockAccountPassword } from './mockAccounts';
 import { sanitizeTextInput, stripSensitiveUserFields } from '../utils/security';
 import { isValidEmail } from '../utils/validation';
 
@@ -119,6 +120,28 @@ function normalizeSessionUser(rawUser) {
 }
 
 function mockLogin(normalizedEmail, password) {
+  // Accounts provisioned from "Add user" / "Add brand" inside the demo are
+  // stored in the browser. Check them first so the password shown on screen
+  // works on this very sign-in form.
+  const storedAccount = findMockAccount(normalizedEmail, password);
+
+  if (storedAccount) {
+    const safeUser = stripSensitiveUserFields({
+      id: `usr_mock_${storedAccount.email}`,
+      fullName: storedAccount.fullName,
+      email: storedAccount.email,
+      role: storedAccount.role,
+    });
+
+    setSession({
+      accessToken: 'mock-access-token',
+      refreshToken: 'mock-refresh-token',
+      user: safeUser,
+    });
+
+    return { success: true, data: { user: safeUser, isMock: true } };
+  }
+
   const account = MOCK_ACCOUNTS.find(
     (candidate) =>
       candidate.password &&
@@ -130,7 +153,7 @@ function mockLogin(normalizedEmail, password) {
     return {
       success: false,
       message:
-        'Invalid credentials. Please use one of the accounts: admin@orvia.com, am@orvia.com, employee@orvia.com, client@orvia.com (Password: Password123!)',
+        'Invalid email or password. Use the password shown when the account was created, or one of the demo accounts: admin@orvia.com, am@orvia.com, employee@orvia.com, client@orvia.com (Password: Password123!)',
     };
   }
 
@@ -151,9 +174,12 @@ export function changeMockPassword({ email, currentPassword, newPassword } = {})
     (candidate) => candidate.email.toLowerCase() === normalizedEmail,
   );
 
+  const storedAccount = findMockAccount(normalizedEmail, currentPassword);
   const expectedPassword = account?.password ?? 'Password123!';
+  const currentIsValid =
+    Boolean(storedAccount) || currentPassword === expectedPassword;
 
-  if (currentPassword !== expectedPassword) {
+  if (!currentIsValid) {
     throw new ApiError('Current password is incorrect', 400);
   }
 
@@ -163,6 +189,10 @@ export function changeMockPassword({ email, currentPassword, newPassword } = {})
 
   if (account) {
     account.password = newPassword;
+  }
+
+  if (storedAccount) {
+    updateMockAccountPassword(normalizedEmail, newPassword);
   }
 
   return { success: true, message: 'Password changed successfully' };
