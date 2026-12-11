@@ -65,8 +65,8 @@ platform:{t:'Platform Accounts',n:'account',d:'Social accounts connected to each
  rows:[{brandId:'Lumen Skincare',platform:'INSTAGRAM',accountName:'@lumen.skin',accountUrl:'instagram.com/lumen.skin',isActive:true},{brandId:'Nord Coffee',platform:'TIKTOK',accountName:'@nordcoffee',accountUrl:'tiktok.com/@nordcoffee',isActive:true}]},
 teams:{t:'Teams',n:'team',d:'Operational units and the brands they own.',api:['GET /teams','POST /teams','PATCH /teams/:id'],note:'Team fields are not detailed in the API reference, so only the name is editable for now.',
  cols:[['name','Team'],['brands','Brands']],f:[['name','text']],req:['name'],rows:T.map((t,i)=>({name:t,brands:[2,2,1,1,1][i]}))},
-notifications:{t:'Notifications',n:'notification',d:'Updates for your account.',api:['GET /notifications'],ro:true,note:'Mark-as-read and delete are not defined in the backend yet, so notifications are view-only.',
- cols:[['title','Notification'],['createdAt','When'],['isRead','State']],f:[],rows:[{title:'Content plan “Nov · Lumen Skincare” moved to review',createdAt:'12 min ago',isRead:false},{title:'Task “Design serum reel cover” is due today',createdAt:'2 h ago',isRead:false},{title:'Brief for Nord Coffee was approved',createdAt:'Yesterday',isRead:true}]},
+notifications:{t:'Notifications',n:'notification',d:'Updates for your account.',api:['GET /notifications'],ro:true,
+ cols:[['title','Notification'],['createdAt','When'],['isRead','State']],f:[],rows:[]},
 files:{t:'Files',n:'file record',d:'File metadata records.',api:['GET /files','POST /files','PATCH /files/:id'],note:'Only metadata is managed here. Binary upload and download are not defined in the backend.',
  cols:[['fileName','File'],['mimeType','Type'],['fileSize','Size']],f:[['fileName','text'],['mimeType','text'],['fileSize','number']],req:['fileName'],rows:[{brandId:'Lumen Skincare',fileName:'lumen-brand-guide.pdf',mimeType:'application/pdf',fileSize:'2.4 MB'},{brandId:'Lumen Skincare',fileName:'winter-glow-moodboard.png',mimeType:'image/png',fileSize:'860 KB'}]},
 strategies:{t:'Strategies',n:'strategy',d:'Strategy records and their metadata.',api:['GET /strategies'],ro:true,upload:true,note:'Upload, download and version history are not defined in the backend yet.',
@@ -2111,7 +2111,7 @@ function obSecs(){const secs=getActiveObSections(),tot=secs.length,d=OB.done.fil
 return obTop('Form sections',obCrumb())+`<div class="obh"><span class="mute">Progress: ${d} of ${tot} sections complete · ${pct}%</span><div class="pbar" style="width:240px"><i style="width:${pct}%"></i></div></div>
 <div class="secg">${secs.map((x,i)=>{const b=B[secSt(i)];return `<button class="secbtn" onclick="OB.sec=${i};OB.step='form';view(false)"><span>${esc(x[0])}</span><span class="pill ${b[0]}">${b[1]}</span></button>`}).join('')}</div>
 <div class="ft" style="margin-top:20px"><button class="btn" onclick="saveObDraft()">Save draft</button><button class="btn p" ${d<tot?'disabled title="Complete all sections first"':''} onclick="obFinish()">Submit onboarding</button></div>${d<tot?'<p class="mute" style="text-align:right;margin:8px 0 0">Complete every section to submit.</p>':''}`}
-const NOTIF_STORE_KEY='orvia_custom_notifs_v1';
+const NOTIF_STORE_KEY='orvia_custom_notifs_v2';
 function loadStoredNotifs(){try{const a=JSON.parse(localStorage.getItem(NOTIF_STORE_KEY)||'[]');return Array.isArray(a)?a:[]}catch{return[]}}
 function saveStoredNotif(item){
  if(!item||!item.title)return;
@@ -3204,8 +3204,6 @@ let teamSave=function(){const dlg=$('.ov .dlg'),el1=document.getElementById('tn1
  closeM();toast('Team created');view(false)};
 PAGES.teams=teamsPage;
 /* notifications → go to where the work is */
-const NL=[{k:'content',brand:'Lumen Skincare'},{k:'tasks'},{k:'brief',brand:'Nord Coffee'}];D.notifications.rows.forEach((r,i)=>r.link=NL[i]);
-D.notifications.rows.push({title:'Lumen Skincare: strategy is waiting for the client’s decision',createdAt:'3 h ago',isRead:false,link:{k:'strategy',brand:'Lumen Skincare'}},{title:'Nord Coffee: strategy sent to the Account Manager',createdAt:'Yesterday',isRead:false,link:{k:'strategy',brand:'Nord Coffee'}});
 const DEST={strategy:'Content Strategy',content:'Platforms',brief:'Brand Brief',tasks:'Tasks',onboarding:'Brand Brief',review:'Review',requests:'Requests'};
 let goTo=function(l){const R=S.role,cl=R==='client',m={strategy:['strategy','strategy'],content:['strategy','platforms'],brief:['brief','brief'],onboarding:['onboarding','brief']}[l.k];let p='tasks',b=null,s=null;
  if(l.k==='review'||l.k==='requests'){p=isAllowedPage(R,l.k)?l.k:(R==='admin'?'workflow':'tasks')}
@@ -6468,6 +6466,7 @@ logout=function(){
  }
  S.offlineMode=false;
  S.currentUserId=null;S.backendRole='';S.jobTitle='';S.bf='all';S.btf='all';
+ D.notifications.rows=[];
  // Do not let the previous session's role leak into the next login.
  S.role=null;S.currentEmail=null;S.page=null;S.err={};S.busy=false;
  clearSession();
@@ -7180,7 +7179,6 @@ let resetTimer=null;
 
 function applyTheme(){
  try{
-  if(S.authed){delete document.documentElement.dataset.theme;return}
   document.documentElement.dataset.theme=S.theme==='dark'?'dark':'light';
  }catch{/* ignore */}
 }
