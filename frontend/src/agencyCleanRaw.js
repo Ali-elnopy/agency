@@ -857,6 +857,48 @@ function saveDemoBrand(brand){
   }
  });
 })();
+/* Session persistence: keep the signed-in user (demo or brand) across a page
+ * refresh instead of dropping back to the login screen. */
+const SESSION_KEY='orvia_session_v1';
+function saveSession(){
+ try{
+  if(!S.authed||!S.role||!NAV[S.role]){localStorage.removeItem(SESSION_KEY);return}
+  const data={v:1,role:S.role,page:S.page||NAV[S.role][0],currentEmail:S.currentEmail||'',
+   clientBrand:S.clientBrand||null,brand:S.brand||null,currentUserId:S.currentUserId??null,
+   backendRole:S.backendRole||'',jobTitle:S.jobTitle||'',offlineMode:Boolean(S.offlineMode),
+   me:Array.isArray(ME[S.role])?ME[S.role]:null,menu:(typeof MEN!=='undefined'?MEN[S.role]:'')||''};
+  localStorage.setItem(SESSION_KEY,JSON.stringify(data));
+ }catch{/* ignore */}
+}
+function clearSession(){
+ try{localStorage.removeItem(SESSION_KEY)}catch{/* ignore */}
+}
+function restoreSession(){
+ try{
+  const raw=localStorage.getItem(SESSION_KEY);
+  if(!raw)return false;
+  const d=JSON.parse(raw);
+  if(!d||!d.role||!NAV[d.role]||!d.currentEmail){clearSession();return false}
+  const email=String(d.currentEmail||'').trim().toLowerCase();
+  // Only restore accounts that still exist locally.
+  const known=DEMO_ACCOUNTS[email]||loadDemoUsers().some(x=>String(x.email||'').trim().toLowerCase()===email)||loadDemoBrands().some(b=>String(b.email||'').trim().toLowerCase()===email);
+  if(!known){clearSession();return false}
+  S.role=d.role;
+  S.currentEmail=email;
+  S.clientBrand=d.clientBrand||null;
+  S.brand=d.brand||null;
+  S.currentUserId=d.currentUserId??null;
+  S.backendRole=d.backendRole||'';
+  S.jobTitle=d.jobTitle||'';
+  S.offlineMode=Boolean(d.offlineMode);
+  if(Array.isArray(d.me))ME[d.role]=d.me;
+  if(typeof MEN!=='undefined'&&d.menu)MEN[d.role]=d.menu;
+  if(d.role==='client'&&typeof switchClientOnboarding==='function')switchClientOnboarding(S.clientBrand);
+  S.page=isAllowedPage(d.role,d.page)?d.page:NAV[d.role][0];
+  S.auth='login';S.authed=true;S.sub=null;S.det=null;S.err={};S.busy=false;
+  return true;
+ }catch{return false}
+}
 let chg=function(){
  const v=Object.fromEntries([...document.querySelectorAll('[data-f]')].map(i=>[i.dataset.f,i.value]));
  S.err={};
@@ -1150,11 +1192,11 @@ let gen=function(regenerate=false){
  view(false);
 };
 /* shell */
-let go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
+let go=function(p){const allowed=NAV[S.role];if(!allowed)return;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
 let setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}render()};
 let logout=function(){S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;render()};
 let view=function(sk=false){enforceRoleRoute();const v=$('#view');if(!v)return;if(S.role==='client')S.brand=curClientBrand();const k=S.page,f=()=>{v.innerHTML=PAGES[k]?PAGES[k]():listPage(k)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="sk" style="width:60%"></div><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,80)}else f()};
-let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=authView();return}enforceRoleRoute();
+let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=authView();return}saveSession();enforceRoleRoute();
  const m=ME[S.role],nav=NAV[S.role];
  a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><div class="nl">Workspace</div><nav class="nav">${nav.map(p=>`<button class="${S.page===p?'on':''}"${S.page===p?' aria-current="page"':''} onclick="go('${p}')">${ic(N[p][1])}${N[p][0]}${p==='notifications'?'<span class="dot"></span>':''}</button>`).join('')}</nav>
  <div class="sf">${S.role==='emp'?`<div class="mini"><div class="mono mute" style="margin-bottom:8px">UserPermission</div>${PERM.map(p=>`<label style="display:flex;gap:8px;align-items:center;font-size:12px;font-weight:600;padding:3px 0"><input type="checkbox" ${S.p[p]?'checked':''} onchange="S.p['${p}']=this.checked;render()" style="accent-color:#17171C">${p}</label>`).join('')}</div>`:S.role==='admin'?`<div class="mini"><div class="mono mute">SETUP PROGRESS</div><div style="display:flex;justify-content:space-between;margin:4px 0 8px"><b>43%</b><span class="mute">complete</span></div><div class="bar"><i style="width:43%"></i></div></div>`:''}
@@ -1334,7 +1376,10 @@ let doLogin=function(){
   S.err.password='Account temporarily locked due to too many failed attempts. Try again in 10 minutes.';
   return render();
  }
- const demo=DEMO_ACCOUNTS[email];
+ const brandRow=D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===email);
+ // A brand account must win over any demo account that happens to share the
+ // same email; otherwise a new brand could sign in as the demo admin.
+ const demo=brandRow?null:DEMO_ACCOUNTS[email];
  if(demo){
   const pwMap=loadDemoPwMap();
   const pwOk=pwMap[email]?checkDemoPw(email,pw):(pw===demo.password);
@@ -1362,7 +1407,6 @@ let doLogin=function(){
   S.authed=true;S.page=demo.role==='client'&&!OB.act&&!OB.submitted?'onboarding':NAV[S.role][0];S.brand=demo.role==='client'?S.clientBrand:null;S.sub=null;S.det=null;
   return render(false);
  }
- const brandRow=D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===email);
  if(brandRow&&checkDemoPw(email,pw)){
   const brandUser=D.users.rows.find(u=>String(u.email||'').trim().toLowerCase()===email);
   if(brandUser&&brandUser.isActive===false){
@@ -1451,7 +1495,7 @@ let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
 view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
-render=function(sk=false){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}enforceRoleRoute();
+render=function(sk=false){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}saveSession();enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
@@ -6394,6 +6438,7 @@ logout=function(){
  S.currentUserId=null;S.backendRole='';S.jobTitle='';S.bf='all';S.btf='all';
  // Do not let the previous session's role leak into the next login.
  S.role=null;S.currentEmail=null;S.page=null;S.err={};S.busy=false;
+ clearSession();
  clearApiTokens();
  _origLogout();
 };
@@ -7483,5 +7528,7 @@ if(window.location.hash.startsWith('#reset'))applyResetHash();
 else if(window.location.hash==='#landing'||window.location.hash==='#home')S.auth='landing';
 
 applyTheme();
+// Restore the previous signed-in session (survives page refresh).
+if(restoreSession())bindOrviaListeners();
 render();
 Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,submitTaskDetailEdit,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
