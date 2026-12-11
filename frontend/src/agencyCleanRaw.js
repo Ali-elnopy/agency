@@ -582,6 +582,9 @@ let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();
   if(bt!=='all')rows=rows.filter(({r})=>r.teamId===bt);
  }
  let h=head(E,w,k);
+ if(k==='users'&&S.role==='admin'){
+  h+=`<div style="display:flex;justify-content:flex-end;margin:-8px 0 14px"><button class="btn sm" onclick="openAddJobTitleModal()">+ Add job title</button></div>`;
+ }
  if(k==='briefs'&&S.brand&&typeof ensureBrandOnboardingLoaded==='function'){
   ensureBrandOnboardingLoaded(S.brand);
  }
@@ -606,6 +609,10 @@ let listPage=function(k){const E=D[k],w=can(k),q=(S.q||'').trim().toLowerCase();
  if(k==='brands'&&S.role==='admin'&&typeof adminActivityQGroupsCard==='function')h+=adminActivityQGroupsCard();
  return h};
 function dashboard(){const U=D.users.rows,B=D.brands.rows,act=U.filter(u=>u.isActive).length,q=(S.q||'').trim().toLowerCase();
+ const ad=S.role==='admin'&&API_CACHE.adminDashboard?API_CACHE.adminDashboard:null;
+ const totalUsersDisplay=ad&&typeof ad.totalEmployees==='number'?(ad.totalEmployees+(ad.totalClients||0)):U.length;
+ const activeUsersDisplay=ad&&typeof ad.activeEmployees==='number'?ad.activeEmployees:act;
+ const totalTeamsDisplay=ad&&typeof ad.totalTeams==='number'?ad.totalTeams:T.length;
  const per=T.map(t=>B.filter(b=>b.teamId===t).length),cov=per.filter(x=>x).length,un=B.filter(b=>!T.includes(b.teamId)).length;
  const TC=['#17171C','#6B5FC7','#E8806A','#1F6B4A','#2F7FB5'],TD=['#17171C','#DCD6FF','#FFD9CD','#D8F2E4','#D8EEF8'];
  const al=[];const f=D.briefs.rows.filter(b=>b.status==='FAILED'||b.status==='NEEDS_CHANGES'||b.status==='GENERATED').length,rv=PLANS.filter(p=>(p.status||'DRAFT')==='IN_REVIEW').length,od=(typeof TK!=='undefined'&&typeof isOd==='function')?TK.filter(isOd).length:D.tasks.rows.filter(t=>t.status!=='DONE'&&t.plannedDeadline<'2026-11-18').length;
@@ -628,8 +635,8 @@ function dashboard(){const U=D.users.rows,B=D.brands.rows,act=U.filter(u=>u.isAc
  return `<div class="ph"><div><span class="eb">${esc(ROLES[S.role])}</span><h1>Dashboard</h1><p>Overview of brands, teams and workload.</p></div><span class="pill ${al.length?'wn':'ok'}">${al.length?al.length+' items need attention':'All systems operational'}</span></div>
 ${searchBanner}
 <div class="g3"><div class="card"><span class="eb" style="background:none;padding:0">Cutout / Editorial</span><div style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:12px;margin-top:12px">Total brands</div><div class="big">${B.length}<small>Brands</small></div><div class="sep"><span class="tag pe">${B.length-un} assigned</span><span class="mute">${un} brands without a team</span></div></div>
-<div class="card"><span class="eb" style="background:none;padding:0">Arch / Campaign</span><div style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:12px;margin-top:12px">Total users</div><div class="big">${U.length}<small>Studio seats</small></div><div class="sep"><span class="tag lc">${act} active</span><span class="mute">${U.length-act} deactivated account</span></div></div>
-<div class="card tk" style="overflow:visible"><span class="eb" style="background:none;padding:0">Ticket / Modular</span><div style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:12px;margin-top:12px">Active teams</div><div class="big">${T.length}<small>Operational units</small></div><div class="dash"></div><span class="tag" style="background:var(--mint)">${cov===T.length?'All covered':'Gaps found'}</span><span class="mute">${cov} of ${T.length} teams have assigned brands</span></div></div>
+<div class="card"><span class="eb" style="background:none;padding:0">Arch / Campaign</span><div style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:12px;margin-top:12px">Total users</div><div class="big">${totalUsersDisplay}<small>Studio seats</small></div><div class="sep"><span class="tag lc">${activeUsersDisplay} active</span><span class="mute">${Math.max(0,totalUsersDisplay-activeUsersDisplay)} deactivated account</span></div></div>
+<div class="card tk" style="overflow:visible"><span class="eb" style="background:none;padding:0">Ticket / Modular</span><div style="font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:12px;margin-top:12px">Active teams</div><div class="big">${totalTeamsDisplay}<small>Operational units</small></div><div class="dash"></div><span class="tag" style="background:var(--mint)">${cov===T.length?'All covered':'Gaps found'}</span><span class="mute">${cov} of ${T.length} teams have assigned brands</span></div></div>
 <div class="g2"><div><div class="card" style="min-height:420px"><div style="display:flex;justify-content:space-between;align-items:center"><div><h2 style="display:inline">Brands per team</h2> <span class="pill lc" style="margin-left:8px">${teamRows.length} teams</span></div><span class="mono mute">Radius 24px</span></div><p class="mute">Brands currently assigned to each team in the workspace.</p>
 ${teamRows.length?teamRows.map(({t,i})=>`<div class="tb"><span style="display:flex;gap:10px;align-items:center;font-weight:600"><i style="width:10px;height:10px;border-radius:50%;background:${TD[i%TD.length]};border:1px solid ${TC[i%TC.length]}"></i>${esc(t)}</span><div class="bar"><i style="width:${Math.min(100,per[i]/2*100)}%;background:${TC[i%TC.length]}"></i></div><span>${per[i]} brands</span><span class="mono mute">${Math.min(100,per[i]/2*100)}%</span></div>`).join(''):'<p class="mute">No teams match your search.</p>'}
 <div class="sep" style="justify-content:space-between;margin-top:32px"><span class="mute">Total assigned brands: <b style="color:var(--ink)">${B.length-un}</b></span><span class="mute">Updated today</span></div></div></div>
@@ -1674,6 +1681,10 @@ if(R==='am'){if(amCanReview)a.push(B('Approve & send to client',"sgo('client')",
 if(R==='client'&&s.st==='client')a.push(B('Approve',"sgo('approve')",'p'));
 const dl=s.file&&((R==='cc')||(R==='am')||(R==='client'));
 if(dl){a.unshift(B('Preview',"pvS()",'t'),B('Download',"dlS()",'t'))}
+if(s.st!=='none'&&(R==='cc'||R==='am'||R==='admin')){
+ a.push(B('Edit title',`editStrat(decodeURIComponent('${encodeURIComponent(b||'')}'))`,'t'));
+ a.push(B('Delete strategy',`delStrat(decodeURIComponent('${encodeURIComponent(b||'')}'))`,'dg'));
+}
 const prevVers=(s.versions||[]).slice(0,-1).reverse();
 const metaCard=`<dl class="kv" style="margin:14px 0 0"><dt>Brand</dt><dd>${esc(b)}</dd><dt>Linked brief</dt><dd>${linkedBrief?`${esc(linkedBrief.version)} (${esc(linkedBrief.status)})`:'None yet'}</dd><dt>File</dt><dd>${esc(s.file||'No file yet')}</dd><dt>Upload date</dt><dd class="mono">${esc(s.uploadedAt||TODAY)}</dd><dt>Version</dt><dd><span class="tag">v${esc(s.v||0)}</span></dd><dt>Status</dt><dd><span class="pill ${L[1]}">${esc(L[0])}</span></dd></dl>`;
 const encB=encodeURIComponent(b||'');
@@ -1692,6 +1703,56 @@ ${filePreviewCard}
 ${prevVers.length?`<div class="card" style="margin-bottom:16px"><h2 style="margin-bottom:8px">Previous versions (${prevVers.length})</h2>${prevVers.map(pv=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div><b>v${esc(pv.v)}</b> · ${esc(pv.file)} <span class="mute">(${esc(pv.uploadedAt||'—')} · ${esc(pv.by||'Content Creator')})</span></div>${pv.id?`<button class="btn sm t" onclick="dlS(decodeURIComponent('${encB}'),${Number(pv.id)},decodeURIComponent('${encodeURIComponent(pv.file||'strategy.pdf')}'))">Download</button>`:(pv.url?`<a class="btn sm t" href="${esc(pv.url)}" download="${esc(pv.file)}">Download</a>`:'')}</div>`).join('')}</div>`:''}
 <div class="card"><h2 style="margin-bottom:8px">History</h2>${s.log.length?s.log.map(x=>`<div style="padding:8px 0;border-top:1px solid var(--line)">${esc(x)}</div>`).join(''):'<p class="mute">No activity yet.</p>'}</div>`}
 let upS=function(inp){const f=inp.files[0];if(!f)return;const s=sg(S.brand);s.versions=s.versions||[];if(s.v&&s.file&&!s.versions.some(x=>x.v===s.v)){s.versions.push({v:s.v,file:s.file,url:s.url||'',uploadedAt:s.uploadedAt||TODAY,by:'Content Creator'})}s.v++;s.file=f.name;s.url=URL.createObjectURL(f);s.uploadedAt=now();s.st='uploaded';s.out=null;s.reason='';s.versions.push({v:s.v,file:s.file,url:s.url,uploadedAt:s.uploadedAt,by:ME[S.role]?.[0]||ROLES[S.role]});s.log.push('v'+s.v+' uploaded · '+ROLES[S.role]);toast('Strategy uploaded');render(false)};
+function editStrat(brandName){
+ const b=brandName||S.brand;if(!b)return;
+ const s=sg(b);const curTitle=s.title||(b+' Strategy');
+ modal(`<div class="dlg"><h2>Edit strategy title</h2><p class="mute" style="margin:0 0 14px">${esc(b)}</p><div class="fl"><label>Title</label><input id="strat-title-inp" value="${esc(curTitle)}" placeholder="Strategy title"></div><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="saveStratTitle(decodeURIComponent('${encodeURIComponent(b)}'))">Save</button></div></div>`);
+}
+async function saveStratTitle(b){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
+ const inp=$('#strat-title-inp');const title=(inp?.value||'').trim();
+ if(!title)return toast('Enter a strategy title');
+ dlg._submitted=true;
+ const s=sg(b);s.title=title;
+ const stratId=s._id||API_CACHE.strategiesByBrand[b]?.id;
+ closeM();toast('Strategy title updated');view(false);
+ if(stratId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{await apiCall('/strategies/'+stratId,{method:'PATCH',body:{title}});}catch(err){toast('Saved locally, but server sync failed: '+(err?.message||'error'));}
+ }
+}
+function delStrat(brandName){
+ const b=brandName||S.brand;if(!b)return;
+ modal(`<div class="dlg"><h2>Delete strategy?</h2><p class="mute">This removes the strategy for <b>${esc(b)}</b>. You can upload a new one afterwards.</p><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn dg" onclick="confirmDelStrat(decodeURIComponent('${encodeURIComponent(b)}'))">Delete</button></div></div>`);
+}
+async function confirmDelStrat(b){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;dlg._submitted=true;
+ const s=sg(b);const stratId=s._id||API_CACHE.strategiesByBrand[b]?.id;
+ closeM();
+ if(stratId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{await apiCall('/strategies/'+stratId,{method:'DELETE'});}catch(err){return toast(err?.message||'Could not delete strategy on server.');}
+ }
+ delete STR[b];if(API_CACHE.strategiesByBrand[b])delete API_CACHE.strategiesByBrand[b];
+ toast('Strategy deleted');view(false);
+}
+function openAddJobTitleModal(){
+ modal(`<div class="dlg"><h2>Add job title</h2><p class="mute" style="margin:0 0 14px">Create a new job title available when assigning users.</p><div class="fl"><label>Job title name</label><input id="new-jt-inp" placeholder="e.g. Senior Copywriter"></div><div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="saveNewJobTitle()">Create</button></div></div>`);
+}
+async function saveNewJobTitle(){
+ const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;
+ const name=($('#new-jt-inp')?.value||'').trim();
+ if(!name)return toast('Enter a job title name');
+ dlg._submitted=true;
+ if(typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){
+  try{
+   const res=await apiCall('/meta/job-titles',{method:'POST',body:{name}});
+   const jt=res?.jobTitle||res;
+   if(jt?.id)API_CACHE.jobTitles[jt.name||name]=jt.id;
+  }catch(err){dlg._submitted=false;return toast(err?.message||'Could not create job title');}
+ }
+ if(!JOBS.Creative.includes(name))JOBS.Creative.push(name);
+ closeM();toast('Job title added');view(false);
+}
+window.editStrat=editStrat;window.saveStratTitle=saveStratTitle;window.delStrat=delStrat;window.confirmDelStrat=confirmDelStrat;window.openAddJobTitleModal=openAddJobTitleModal;window.saveNewJobTitle=saveNewJobTitle;
 function pvS(brandName){
  const b=brandName||S.brand||(S.role==='client'?curClientBrand():'');
  const s=sg(b);
@@ -1884,7 +1945,7 @@ const JOBS={'Account Manager':['Account Manager'],'Content Creator':['Content Cr
 const RDESC={'Account Manager':'Own the client relationship, send strategies to the client and assign content work.','Content Creator':'Upload strategies, build content plans and create content items.','Creative':'Work on assigned tasks such as design, video and motion, and update their status.','Team Leader':'Supervise assigned team members, track deadlines, review work and manage team content.','Client':'View their own brand, complete onboarding and approve or reject the strategy.','Admin':'Full access to the workspace.'};
 const rdHtml=r=>r?`<b>${esc(r)}</b><span style="font-weight:500">${esc(RDESC[r]||'')}</span>`:'';
 function roleCh(el){const r=el.value,j=document.querySelector('.dlg [data-f=jobTitleId]'),o=JOBS[r]||[];j.innerHTML='<option value="">'+(r?'Select a Job Title':'Select a role first')+'</option>'+o.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');if(o.length===1)j.value=o[0];const d=document.getElementById('rd');if(d)d.innerHTML=rdHtml(r)}
-function userForm(i){const E=D.users,r=i==null?{}:E.rows[i],rl=r.roleId||'',opts=!rl||ROLE_OPTS.includes(rl)?ROLE_OPTS:[...ROLE_OPTS,rl];
+function userForm(i){const E=D.users,r=i==null?{}:E.rows[i],rl=r.roleId||'',liveNoTL=typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode&&!(typeof API_CACHE!=='undefined'&&API_CACHE.roles&&API_CACHE.roles.TEAM_LEADER),baseOpts=liveNoTL?ROLE_OPTS.filter(x=>x!=='Team Leader'):ROLE_OPTS,opts=!rl||baseOpts.includes(rl)?baseOpts:[...baseOpts,rl];
 const bad=n=>S.err[n]?'bad':'',msg=n=>S.err[n]?`<small>${esc(S.err[n])}</small>`:'',lb=t=>`<label><b style="font-weight:600">${t} <em style="color:var(--et);font-style:normal">*</em></b></label>`;
 return `<h2>${i==null?'Add user':'Edit user'}</h2><p class="mute" style="margin:0 0 20px">${i==null?'Enter the user’s details and email — a secure password will be auto-generated by the server.':'Update this account.'}</p>
 <div class="pg"><div class="fl ${bad('fullName')}">${lb('Full Name')}<input data-f="fullName" value="${esc(r.fullName)}" placeholder="e.g. Maya Lin">${msg('fullName')}</div><div class="fl ${bad('email')}">${lb('Work Email')}<input data-f="email" type="email" value="${esc(r.email)}" placeholder="name@agency-clean.co">${msg('email')||(i==null?'<small>A secure password will be auto-generated automatically by the backend.</small>':'')}</div></div>
@@ -5453,7 +5514,7 @@ PAGES.requests=()=>{refreshClientRequests();const R=S.role,q=(S.q||'').trim().to
  refBtn=isLive?`<button class="btn" onclick="refreshClientRequests(true).then(()=>toast('Requests refreshed'))">Refresh</button>`:'',
  tb=(l,ac)=>l.length?`<div class="tw"><table><thead><tr><th scope="col">Request</th><th scope="col">Brand</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Team / assignee / reason</th><th scope="col"></th></tr></thead><tbody>${l.map(r=>`<tr><td>${esc(r.text)}<div class="mute" style="font-size:12px">${esc(r.at)}</div></td><td>${esc(r.brand)}</td><td><span class="tag">${esc(r.kind)}</span></td><td>${RQP(r.st)}</td><td>${esc(r.reason||(r.team&&r.assignee?r.team+' · '+r.assignee:r.team||r.assignee))||'—'}</td><td>${ac(r)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mute" style="margin:0">'+(q?'No matching requests.':'Nothing here.')+'</p>';
  if(R==='client'){const myReqs=REQ.filter(r=>(r._id?(!r.clientId||!S.currentUserId||Number(r.clientId)===Number(S.currentUserId)):r.brand===curClientBrand())&&mq(r));return hdr('Requests','Ask for extra content, a plan change or a new idea, and track where it stands.')+`<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap"><button class="btn p" onclick="reqNew()">+ New request</button>${refBtn}</div>`+crd('My requests',tb(myReqs,()=>''))}
- if(R==='am'||R==='admin'){const mb=myBrands(),amReqs=REQ.filter(r=>(R==='admin'||r._id?(!r.accountManagerId||!S.currentUserId||Number(r.accountManagerId)===Number(S.currentUserId)||mb.includes(r.brand)):mb.includes(r.brand))&&mq(r));return hdr('Client requests','Review each request, mark it Under Review, assign accepted requests to the right team, or reject with a reason.')+(refBtn?`<div style="margin-bottom:16px">${refBtn}</div>`:'')+crd('To review',tb(amReqs.filter(r=>r.st==='SUBMITTED'||r.st==='UNDER_REVIEW'),r=>!(R==='am'||R==='admin')?'':`<div class="ra">${r.st==='SUBMITTED'?`<button class="btn sm" onclick="reqReview(${r.id})">Start review</button>`:''}<button class="btn sm p" onclick="reqOk(${r.id})">Accept &amp; assign</button><button class="btn sm dg" onclick="reqNo(${r.id})">Reject</button></div>`))+crd('Decided',tb(amReqs.filter(r=>r.st!=='SUBMITTED'&&r.st!=='UNDER_REVIEW'),()=>''))}
+ if(R==='am'||R==='admin'){const mb=myBrands(),amReqs=REQ.filter(r=>(R==='admin'||r._id?(!r.accountManagerId||!S.currentUserId||Number(r.accountManagerId)===Number(S.currentUserId)||mb.includes(r.brand)):mb.includes(r.brand))&&mq(r));return hdr('Client requests','Review each request, assign accepted requests to the right team, or reject with a reason.')+(refBtn?`<div style="margin-bottom:16px">${refBtn}</div>`:'')+crd('To review',tb(amReqs.filter(r=>r.st==='SUBMITTED'||r.st==='UNDER_REVIEW'),r=>!(R==='am'||R==='admin')?'':`<div class="ra">${!isLive&&r.st==='SUBMITTED'?`<button class="btn sm" onclick="reqReview(${r.id})">Start review</button>`:''}<button class="btn sm p" onclick="reqOk(${r.id})">Accept &amp; assign</button><button class="btn sm dg" onclick="reqNo(${r.id})">Reject</button></div>`))+crd('Decided',tb(amReqs.filter(r=>r.st!=='SUBMITTED'&&r.st!=='UNDER_REVIEW'),()=>''))}
  return hdr('Requests','Work requested from you, and client requests assigned to your team.')+crd('Client requests assigned to my team',tb(REQ.filter(r=>(mt.includes(r.team)||r.assignee===MEN[R])&&mq(r)),r=>r.st==='ASSIGNED'?`<div class="ra"><button class="btn sm p" onclick="reqTask(${r.id})">Turn into task</button><button class="btn sm" onclick="reqItem(${r.id})">Turn into content item</button></div>`:''))};
 /* reports */
 const REP_PLATS=['INSTAGRAM','FACEBOOK','TIKTOK','LINKEDIN','YOUTUBE'];
@@ -5809,11 +5870,11 @@ const tck=(c,l,on,nt)=>`<div class="ck">${l.map(v=>`<label><input type="checkbox
 const tdlg=(h,n,body,js)=>modal(`<div class="dlg"><h2>${h}</h2><p class="mute" style="margin:0 0 16px">${esc(n)}</p>${body}<div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="${js}">Save</button></div></div>`);
 function teamEditAbout(i){const n=T[i],x=TX[n],U=[...new Set([x.lead,...D.users.rows.filter(u=>u.roleId!=='Client').map(u=>u.fullName)])];
  tdlg('Edit description & lead',n,`<div class="fl"><label>Description</label><textarea id="ta1">${esc(x.desc==='—'?'':x.desc)}</textarea></div><div class="fl"><label>Team lead</label><select id="ta2">${U.map(u=>`<option value="${esc(u)}" ${u===x.lead?'selected':''}>${esc(u)}</option>`).join('')}</select></div>`,`teamSaveAbout(${i})`)}
-function teamSaveAbout(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted||!$('#ta1'))return;dlg._submitted=true;const x=TX[T[i]];x.desc=$('#ta1').value.trim()||'—';x.lead=$('#ta2').value;closeM();toast('Team updated');view(false)}
+function teamSaveAbout(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted||!$('#ta1'))return;dlg._submitted=true;const n=T[i],x=TX[n];const desc=$('#ta1').value.trim(),lead=$('#ta2').value;x.desc=desc||'—';x.lead=lead;closeM();toast('Team updated');view(false);const teamId=API_CACHE.teamsByName[n];if(teamId&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){const leadUser=D.users.rows.find(u=>u.fullName===lead);const leadId=leadUser?._id||API_CACHE.usersByName[lead]||null;apiCall('/teams/'+teamId,{method:'PATCH',body:{description:desc||null,teamLeadId:leadId}}).catch(err=>{toast('Saved locally, but server sync failed: '+(err?.message||'error'));});}}
 function teamEditMem(i){const n=T[i],U=D.users.rows.filter(u=>u.roleId!=='Client');tdlg('Edit members',n,`<div class="fl"><label>Members</label>${tck('tm',U.map(u=>u.fullName),U.filter(u=>u.teamId===n).map(u=>u.fullName),v=>{const u=U.find(y=>y.fullName===v);return u.teamId&&u.teamId!==n&&u.teamId!=='—'?'now in '+u.teamId:''})}</div><p class="mute" style="font-size:12px;margin:0">Choosing someone who is in another team moves them here.</p>`,`teamSaveMem(${i})`)}
-function teamSaveMem(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;dlg._submitted=true;const n=T[i],on=[...document.querySelectorAll('[data-tm]:checked')].map(c=>c.dataset.tm);D.users.rows.forEach(u=>{if(on.includes(u.fullName))u.teamId=n;else if(u.teamId===n)u.teamId='—'});closeM();toast('Members updated');view(false)}
+function teamSaveMem(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;dlg._submitted=true;const n=T[i],on=[...document.querySelectorAll('[data-tm]:checked')].map(c=>c.dataset.tm);const changes=[];D.users.rows.forEach(u=>{const prevTeam=u.teamId;if(on.includes(u.fullName)){if(prevTeam!==n)changes.push({u,action:(prevTeam&&prevTeam!=='—'&&API_CACHE.teamsByName[prevTeam])?'move':'add',fromTeam:prevTeam});u.teamId=n}else if(prevTeam===n){changes.push({u,action:'remove',fromTeam:n});u.teamId='—'}});closeM();toast('Members updated');view(false);const teamId=API_CACHE.teamsByName[n];if(teamId&&changes.length&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){(async()=>{try{for(const ch of changes){const uid=ch.u._id||API_CACHE.usersByName[ch.u.fullName];if(!uid)continue;if(ch.action==='move'){const oldId=API_CACHE.teamsByName[ch.fromTeam];if(oldId)await apiCall('/teams/'+oldId+'/members/'+uid+'/move',{method:'POST',body:{targetTeamId:teamId}});else await apiCall('/teams/'+teamId+'/members',{method:'POST',body:{userId:uid}});}else if(ch.action==='add'){await apiCall('/teams/'+teamId+'/members',{method:'POST',body:{userId:uid}});}else if(ch.action==='remove'){await apiCall('/teams/'+teamId+'/members/'+uid,{method:'DELETE'});}}}catch(err){toast('Saved locally, but server sync failed: '+(err?.message||'error'));}})();}}
 function teamEditBr(i){const n=T[i],B=D.brands.rows;tdlg('Edit brands',n,`<div class="fl"><label>Brands</label>${tck('tb',B.map(b=>b.name),B.filter(b=>b.teamId===n).map(b=>b.name),v=>{const b=B.find(y=>y.name===v);return b.teamId&&b.teamId!==n&&b.teamId!=='—'?'now with '+b.teamId:''})}</div><p class="mute" style="font-size:12px;margin:0">Choosing a brand that belongs to another team moves it here.</p>`,`teamSaveBr(${i})`)}
-function teamSaveBr(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;dlg._submitted=true;const n=T[i],on=[...document.querySelectorAll('[data-tb]:checked')].map(c=>c.dataset.tb);D.brands.rows.forEach(b=>{if(on.includes(b.name))b.teamId=n;else if(b.teamId===n)b.teamId='—'});closeM();toast('Brands updated');view(false)}
+function teamSaveBr(i){const dlg=$('.ov .dlg');if(!dlg||dlg._submitted)return;dlg._submitted=true;const n=T[i],on=[...document.querySelectorAll('[data-tb]:checked')].map(c=>c.dataset.tb);const changes=[];D.brands.rows.forEach(b=>{const prevTeam=b.teamId;if(on.includes(b.name)){if(prevTeam!==n)changes.push({b,assign:true});b.teamId=n}else if(prevTeam===n){changes.push({b,assign:false});b.teamId='—'}});closeM();toast('Brands updated');view(false);const teamId=API_CACHE.teamsByName[n];if(teamId&&changes.length&&typeof getApiToken==='function'&&getApiToken()&&!S.offlineMode){(async()=>{try{for(const ch of changes){const bid=ch.b._id||API_CACHE.brandsByName[ch.b.name];if(!bid)continue;await apiCall('/brands/'+bid,{method:'PATCH',body:{teamId:ch.assign?teamId:null}});}}catch(err){toast('Saved locally, but server sync failed: '+(err?.message||'error'));}})();}}
 
 /* ===== v13b: Esc closes modal or leaves detail page; browser Back leaves detail page ===== */
 {const _od=openD;openD=function(o){try{history.pushState({d:1},'')}catch{/* ignore */}return _od(o)}}
@@ -5970,7 +6031,7 @@ async function hydrateFromBackend(prefetchedMe){
    if(me.phone&&stored.phone===undefined)saveProfileStore(me.email,{phone:me.phone});
   }
   const isClient=S.role==='client';
-  const [rolesData,jobsData,teamsData,usersData,brandsData,platformsData,plansData,campaignsData,itemsData,briefsData,stratsData,tasksData,notifsData,clientReqsData,changeReqsData,progressData,teamPerfData,catData,obData]=await Promise.all([
+  const [rolesData,jobsData,teamsData,usersData,brandsData,platformsData,plansData,campaignsData,itemsData,briefsData,stratsData,tasksData,notifsData,clientReqsData,changeReqsData,progressData,teamPerfData,adminDashData,catData,obData]=await Promise.all([
    !isClient?apiCall('/meta/roles').catch(()=>null):Promise.resolve(null),
    !isClient?apiCall('/meta/job-titles').catch(()=>null):Promise.resolve(null),
    !isClient?apiCall('/teams').catch(()=>null):Promise.resolve(null),
@@ -5988,9 +6049,11 @@ async function hydrateFromBackend(prefetchedMe){
    apiCall('/client-change-requests').catch(()=>null),
    !isClient?apiCall('/dashboard/progress').catch(()=>null):Promise.resolve(null),
    !isClient?apiCall('/dashboard/team-performance').catch(()=>null):Promise.resolve(null),
+   S.role==='admin'?apiCall('/dashboard').catch(()=>null):Promise.resolve(null),
    isClient?apiCall('/client-onboarding/categories').catch(()=>null):Promise.resolve(null),
    isClient?apiCall('/client-onboarding/me').catch(()=>null):Promise.resolve(null)
   ]);
+  API_CACHE.adminDashboard=adminDashData||null;
 
   if(rolesData){
    const rList=Array.isArray(rolesData)?rolesData:(rolesData.roles||[]);
@@ -6521,7 +6584,7 @@ save=function(k,i){
  (async()=>{
   try{
    if(k==='users'){
-    const roleNameMap={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Team Leader':'TEAM_LEADER','Content Creator':'EMPLOYEE',Creative:'EMPLOYEE'};
+    const roleNameMap={Admin:'ADMIN','Account Manager':'ACCOUNT_MANAGER','Team Leader':(API_CACHE.roles.TEAM_LEADER?'TEAM_LEADER':(API_CACHE.roles.CONTENT_CREATOR?'CONTENT_CREATOR':'EMPLOYEE')),'Content Creator':(API_CACHE.roles.CONTENT_CREATOR?'CONTENT_CREATOR':'EMPLOYEE'),Creative:(API_CACHE.roles.CREATIVE?'CREATIVE':'EMPLOYEE')};
     const roleName=roleNameMap[row.roleId]||'EMPLOYEE';
     const effectiveTitle=row.jobTitleId||(row.roleId==='Content Creator'?'Content Creator':row.roleId==='Team Leader'?'Team Leader':'');
     const jobTitleId=effectiveTitle?(API_CACHE.jobTitles[effectiveTitle]||null):null;
@@ -6868,28 +6931,15 @@ const _obFetchTs={};
 function ensureBrandOnboardingLoaded(brandName){
  if(!brandName||!getApiToken()||S.offlineMode)return;
  const bRow=D.brands.rows.find(b=>b.name===brandName);
- if(!bRow?._id)return;
- const nowMs=Date.now();
- if(_obFetchTs[bRow._id]&&nowMs-_obFetchTs[bRow._id]<5000)return;
- _obFetchTs[bRow._id]=nowMs;
- apiCall('/client-onboarding/brand/'+bRow._id).then(res=>{
-  if(!res)return;
-  const ob=res.onboarding;
-  const prevStatus=bRow.onboardingStatus;
-  const prevQaLen=(bRow.onboardingQa||[]).length;
-  bRow.onboardingStatus=ob?.status?String(ob.status).toUpperCase():null;
-  bRow.onboardingCategory=ob?.mainCategory||'';
-  bRow.onboardingActivity=ob?.activityType||'';
-  bRow.onboardingSubmittedAt=ob?.submittedAt||null;
-  bRow.onboardingQa=Array.isArray(res.questionsAndAnswers)?res.questionsAndAnswers:[];
-  if(bRow.onboardingStatus==='SUBMITTED'){
-   const prev=OB_BY_BRAND[brandName]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
+ if(!bRow)return;
+ // Backend does not expose GET /client-onboarding/brand/:brandId;
+ // onboarding status/category/activity come from GET /brands and Q&A from GET /brand-briefs.
+ if(bRow.onboardingStatus==='SUBMITTED'){
+  const prev=OB_BY_BRAND[brandName]||{step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
+  if(!prev.submitted||!prev.cat){
    OB_BY_BRAND[brandName]={...prev,cat:bRow.onboardingCategory||prev.cat,act:bRow.onboardingActivity||prev.act,submitted:true};
   }
-  if((bRow.onboardingStatus!==prevStatus||bRow.onboardingQa.length!==prevQaLen)&&S.brand===brandName&&S.sub==='brief'){
-   view(false);
-  }
- }).catch(()=>{});
+ }
 }
 
 function collectObAnswersPayload(sectionIdx=null){
@@ -7040,7 +7090,7 @@ arch=function(i){
  const b=D.brands.rows[i];
  _origArch(i);
  if(b?._id&&getApiToken()){
-  apiCall('/brands/'+b._id,{method:'PATCH',body:{status:'PAUSED'}}).catch(()=>{});
+  apiCall('/brands/'+b._id,{method:'PATCH',body:{status:'archived'}}).catch(()=>{});
  }
 };
 
