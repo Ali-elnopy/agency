@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import agencyCleanScript from './agencyCleanRaw.js?raw';
+import onboardingTemplates from './data/onboardingTemplates.json';
 
 export default function App() {
   useEffect(() => {
     document.title = 'ORVIA';
+    window.__ORVIA_ONBOARDING_BUNDLE__ = onboardingTemplates;
     const appRoot = document.getElementById('app');
     if (
       appRoot &&

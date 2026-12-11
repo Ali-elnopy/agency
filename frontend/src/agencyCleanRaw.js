@@ -27,7 +27,7 @@ const PERM=Object.keys(S.p);
 const N={dashboard:['Dashboard','grid'],brands:['Brands','box'],briefs:['Brand Briefs','doc'],campaigns:['Campaigns','flag'],plans:['Content Plans','cal'],items:['Content Items','layers'],tasks:['Tasks','check'],platform:['Platform Accounts','link'],teams:['Teams','users'],users:['Users','user'],files:['Files','file'],strategies:['Strategies','bolt'],notifications:['Notifications','bell'],meta:['Meta Settings','gear'],onboarding:['Onboarding','clip'],brief:['Brand Brief','doc'],strategy:['Strategy','bolt'],account:['Profile & Password','lock']};
 const NAV={admin:['dashboard','brands','tasks','teams','users','account'],am:['dashboard','brands','tasks','teams','account'],cc:['brands','tasks','account'],emp:['tasks','account'],client:['onboarding','brief','strategy','plans','notifications','brands','account']};
 const has=_c=>S.role!=='client';
-const locked=k=>(S.role==='admin'&&k==='briefs')||(S.role==='cc'&&['briefs','platform'].includes(k))||S.role==='client';
+const locked=k=>(S.role==='cc'&&['briefs','platform'].includes(k))||S.role==='client';
 const can=k=>{if(D[k].ro||S.role==='client'||S.role==='emp'||locked(k))return false;if(S.role==='admin')return true;return S.role==='am'?['briefs','files','brands','platform'].includes(k):['files'].includes(k)};
 const BR=['Lumen Skincare','Nord Coffee','Atlas Fitness','Kiwa Kids','Bloom Florals','Sahara Travel','Pixel Pulse'];
 const ST=['DRAFT','REVIEW','APPROVED','PUBLISHED'],PR=['LOW','MEDIUM','HIGH'],TS=['TODO','IN_PROGRESS','DONE'];
@@ -546,7 +546,7 @@ function head(E,w,k){const a=[];if(w&&!E.noCreate)a.push(`<button class="btn p" 
   else if(bs.hasActiveBrief)a.push(`<button class="btn" onclick="gen(true)">Regenerate brief</button>`);
   else if(!bs.onboardingSubmitted){
    a.push(`<button class="btn" disabled title="Waiting for the client to submit onboarding answers first">Waiting for client onboarding</button>`);
-   briefWaitNote=`<div class="note wn"><b>ⓘ</b><span>The client must complete and submit their onboarding questions first. You’ll receive a notification as soon as they finish so you can generate the Brand Brief once from their answers.</span></div>`;
+   briefWaitNote=`<div class="note wn"><b>ⓘ</b><span>The client must complete and submit their onboarding questions first. You’ll receive a notification as soon as they finish so you can generate the Brand Brief from their answers.</span></div>`;
   }
   else if(bs.hasFailedOnly)a.push(`<button class="btn p" onclick="gen()">Retry generate brief</button>`);
   else a.push(`<button class="btn p" onclick="gen()">Generate brief</button>`);
@@ -1495,12 +1495,13 @@ let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
 view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
-render=function(sk=false){const a=$('#app');if(!a)return;if(!S.authed){applyTheme();a.innerHTML=authView();return}try{delete document.documentElement.dataset.theme}catch{/* ignore */}saveSession();enforceRoleRoute();
+render=function(sk=false){const a=$('#app');if(!a)return;applyTheme();if(!S.authed){a.innerHTML=authView();return}saveSession();enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
 <main><header class="top"><div class="search-wrap"><label class="search">${ic('search')}<input aria-label="Search this page" placeholder="Search this page…" value="${esc(S.q)}" oninput="onSearch(this.value,this)" onfocus="openSearchDD()" onblur="setTimeout(closeSearchDD,140)" onkeydown="if(event.key==='Escape'){if(S.q){event.preventDefault();clearSearch()}else closeSearchDD()}"><button type="button" class="search-clr" onclick="clearSearch()" aria-label="Clear search" title="Clear search" style="display:${S.q?'inline-flex':'none'};border:0;background:transparent;color:var(--mute);cursor:pointer;font-size:16px;line-height:1;padding:0 4px">×</button></label><div id="search-dd" class="search-dd" role="listbox" aria-label="Search results"></div></div>
-<button id="top-notif-btn" class="btn sm t" onclick="go('notifications')" aria-label="Notifications" style="margin-left:auto;position:relative;width:38px;height:38px;padding:0;justify-content:center;border-radius:50%">${ic('bell')}${un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:''}</button>
+<button id="top-theme-btn" type="button" class="btn sm t" onclick="toggleTheme()" aria-label="${S.theme==='dark'?'Switch to light mode':'Switch to dark mode'}" title="${S.theme==='dark'?'Light mode':'Dark mode'}" style="margin-left:auto;width:38px;height:38px;padding:0;justify-content:center;border-radius:50%;font-size:16px">${S.theme==='dark'?'☀':'☾'}</button>
+<button id="top-notif-btn" class="btn sm t" onclick="go('notifications')" aria-label="Notifications" style="position:relative;width:38px;height:38px;padding:0;justify-content:center;border-radius:50%">${ic('bell')}${un?`<span style="position:absolute;top:-5px;right:-5px;background:#6B5FC7;color:#fff;border-radius:99px;font-size:10px;min-width:18px;height:18px;display:grid;place-items:center">${un}</span>`:''}</button>
 <div style="display:flex;gap:10px;align-items:center;cursor:pointer" onclick="go('account')" title="Profile &amp; password"><div style="text-align:right;line-height:1.25"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(ROLES[S.role])}</div></div>${avatarHtml(p.fullName,p.photo,'background:var(--lilac)')}</div></header><section id="view" aria-live="polite"></section></main>`;view(sk)};
 /* brand workspace */
 function brandPage(){if(S.role==='client')return clientBrand();const i=D.brands.rows.findIndex(x=>x.name===S.brand);if(i<0){S.brand=null;return listPage('brands')}
@@ -1905,9 +1906,31 @@ const OBS=[['Brand Information',[['q0','What is your brand name?',1],['q1','When
 ['Brand Personality',[['q15','Describe your brand personality',1],['q16','Which 3 words describe your tone?',1],['q17','Any colors or styles you prefer?',0,1]]],
 ['Marketing Objectives',[['q18','What is your main marketing objective?',1],['q19','Which platforms matter most?',1],['q20','Monthly content volume you expect?',0,1]]]];
 const OB={step:'category',cat:'',act:'',sec:0,a:{},done:[],err:{},submitted:false};
-const OB_STORE_KEY='orvia_onboarding_v1';
+const OB_STORE_KEY='orvia_onboarding_v2';
 const OB_BY_BRAND=(()=>{try{const m=JSON.parse(localStorage.getItem(OB_STORE_KEY)||'{}');return m&&typeof m==='object'?m:{}}catch{return{}}})();
 let _obBrand=CLIENT_BRAND;
+function buildLocalObTemplate(mainCategory,activityType){
+ const bundle=typeof window!=='undefined'?window.__ORVIA_ONBOARDING_BUNDLE__:null;
+ if(!bundle||!bundle.templates||!bundle.onboarding_flow)return null;
+ const cats=bundle.onboarding_flow.main_categories||[];
+ const cat=cats.find(c=>c.code===mainCategory);
+ if(!cat)return null;
+ let selSub=null;
+ if(cat.requires_subtype&&activityType){
+  selSub=(cat.subtypes||[]).find(s=>s.code===activityType)||null;
+ }
+ const compKey=selSub?selSub.composition:cat.template_code;
+ const codes=(bundle.compositions&&bundle.compositions[compKey])||(bundle.compositions&&bundle.compositions[cat.code])||(bundle.templates[compKey]?[compKey]:[]);
+ const uniqueCodes=[...new Set(codes)];
+ const sections=[];
+ uniqueCodes.forEach(tc=>{
+  const tpl=bundle.templates[tc];
+  if(tpl&&Array.isArray(tpl.sections)){
+   tpl.sections.forEach(sec=>sections.push({...sec,templateCode:tc}));
+  }
+ });
+ return sections.length?{mainCategory,activityType:selSub?selSub.code:cat.code,sections}:null;
+}
 function persistOnboarding(brandName){
  const key=brandName||_obBrand||CLIENT_BRAND;
  if(key===_obBrand){
@@ -1968,7 +1991,11 @@ function switchClientOnboarding(brandName){
 }
 const secSt=i=>OB.done.includes(i)?'done':(getActiveObSections()[i]?.[1]||[]).some(q=>hasObAnswer(OB.a[q[0]]))?'inc':'none';
 const obTop=(t,sub)=>`<div class="ph"><div><span class="eb">Client</span><h1>${esc(t)}</h1><p>${esc(sub)}</p></div></div>`,obCrumb=()=>curClientBrand()+' / Onboarding';
-let OB_API_CATS=null;
+let OB_API_CATS=(typeof window!=='undefined'&&Array.isArray(window.__ORVIA_ONBOARDING_BUNDLE__?.onboarding_flow?.main_categories))?window.__ORVIA_ONBOARDING_BUNDLE__.onboarding_flow.main_categories:null;
+if(typeof window!=='undefined'&&window.__ORVIA_ONBOARDING_BUNDLE__){
+ const initTpl=buildLocalObTemplate('GENERAL','GENERAL');
+ if(initTpl)applyApiObTemplate(initTpl);
+}
 function obCat(){
  if(Array.isArray(OB_API_CATS)&&OB_API_CATS.length){
   const curCat=OB_API_CATS.find(c=>c.code===OB.cat)||null;
@@ -2010,6 +2037,11 @@ async function obSelectCategory(){
    return;
   }
   OB._catBusy=false;
+ }else{
+  const localTpl=buildLocalObTemplate(OB.cat,OB.act);
+  if(localTpl&&applyApiObTemplate(localTpl)){
+   OB.sec=0;OB.done=[];
+  }
  }
  OB.step='form';
  persistOnboarding(curClientBrand());
@@ -2055,22 +2087,22 @@ function adminActivityQGroupsCard(){
   ${entries.length?`<div class="dash"></div>${entries.map(([k,qs])=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(k.replace('::',' / '))}</b> <span class="tag lc">${qs.length} question${qs.length===1?'':'s'}</span></div>`).join('')}`:''}
  </div>`;
 }
-function obForm(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1),[t,qs]=secs[i],pct=Math.round((i+1)/tot*100);
+function obForm(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1),[t,qs]=secs[i],pct=Math.round((i+1)/tot*100),isAr=/[\u0600-\u06FF]/.test(t+(qs[0]?.[1]||''));
 return obTop('Onboarding form',obCrumb())+`<div class="obh"><div class="ban"><b>${esc(t)}</b><div class="mono mute">Section ${i+1} of ${tot}</div></div><div style="text-align:right"><div class="mono mute" style="margin-bottom:6px">Progress: ${pct}%</div><div class="pbar"><i style="width:${pct}%"></i></div></div></div>
-<div class="card">${qs.map(q=>{const e=OB.err[q[0]],qType=q[4]||(q[3]?'textarea':'text'),qOpts=Array.isArray(q[5])?q[5]:[];let inputHtml='';
+<div class="card"><div${isAr?' dir="rtl" style="text-align:right"':''}>${qs.map(q=>{const e=OB.err[q[0]],qType=q[4]||(q[3]?'textarea':'text'),qOpts=Array.isArray(q[5])?q[5]:[];let inputHtml='';
  if(qType==='single_select'&&qOpts.length){
-  inputHtml=`<select onchange="OB.a['${q[0]}']=this.value"><option value="">Select an option</option>${qOpts.map(o=>`<option value="${esc(o)}" ${OB.a[q[0]]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+  inputHtml=`<select onchange="OB.a['${q[0]}']=this.value"><option value="">${isAr?'اختر إجابة':'Select an option'}</option>${qOpts.map(o=>`<option value="${esc(o)}" ${OB.a[q[0]]===o?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
  }else if(qType==='multi_select'&&qOpts.length){
   const curArr=Array.isArray(OB.a[q[0]])?OB.a[q[0]]:[];
   inputHtml=`<div class="ck">${qOpts.map(o=>`<label><input type="checkbox" ${curArr.includes(o)?'checked':''} onchange="toggleObMulti('${q[0]}',decodeURIComponent('${encodeURIComponent(o)}'),this.checked)"> ${esc(o)}</label>`).join('')}</div>`;
  }else if(qType==='boolean'){
-  inputHtml=`<select onchange="setObBool('${q[0]}',this.value)"><option value="">Select</option><option value="true" ${OB.a[q[0]]===true?'selected':''}>نعم / Yes</option><option value="false" ${OB.a[q[0]]===false?'selected':''}>لا / No</option></select>`;
+  inputHtml=`<select onchange="setObBool('${q[0]}',this.value)"><option value="">${isAr?'اختر':'Select'}</option><option value="true" ${OB.a[q[0]]===true?'selected':''}>نعم / Yes</option><option value="false" ${OB.a[q[0]]===false?'selected':''}>لا / No</option></select>`;
  }else if(qType==='textarea'||q[3]){
-  inputHtml=`<textarea placeholder="Your answer" oninput="OB.a['${q[0]}']=this.value">${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}</textarea>`;
+  inputHtml=`<textarea placeholder="${isAr?'اكتب إجابتك هنا…':'Your answer'}" oninput="OB.a['${q[0]}']=this.value">${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}</textarea>`;
  }else{
-  inputHtml=`<input placeholder="Your answer" value="${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}" oninput="OB.a['${q[0]}']=this.value">`;
+  inputHtml=`<input placeholder="${isAr?'اكتب إجابتك هنا…':'Your answer'}" value="${esc(typeof OB.a[q[0]]==='string'?OB.a[q[0]]:'')}" oninput="OB.a['${q[0]}']=this.value">`;
  }
- return `<div class="fl ${e?'bad':''}"><label><b style="font-weight:600">${esc(q[1])}</b></label>${q[2]?'<span class="mono" style="color:var(--et)">Required</span>':''}${inputHtml}${e?'<small>This field is required.</small>':''}</div>`}).join('')}
+ return `<div class="fl ${e?'bad':''}"><label><b style="font-weight:600">${esc(q[1])}</b></label>${q[2]?'<span class="mono" style="color:var(--et)">Required</span>':''}${inputHtml}${e?'<small>This field is required.</small>':''}</div>`}).join('')}</div>
 <div class="ft"><button class="btn" onclick="OB.err={};OB.step='sections';view(false)">Form sections</button><button class="btn" onclick="saveObDraft()">Save draft</button><button class="btn p" onclick="obSubmit()">${i<tot-1?'Save and continue':'Save section'}</button></div></div>`}
 let obSubmit=function(){const secs=getActiveObSections(),tot=secs.length,i=Math.min(OB.sec,tot-1);OB.err={};secs[i][1].forEach(q=>{if(q[2]&&!hasObAnswer(OB.a[q[0]]))OB.err[q[0]]=1});
 if(Object.keys(OB.err).length){toast('Answer the required questions');return view(false)}
@@ -2110,7 +2142,7 @@ let obFinish=function(){
  toast('Onboarding submitted · Account Manager notified');
  render(false);
 };
-function obDone(){return obTop('Onboarding',obCrumb())+`<div class="note ok"><b>✓</b><span>Submitted. Your account manager has been notified and will prepare your brand brief.</span></div><div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><h2>Your answers</h2><span class="pill ok">Submitted</span></div><dl class="kv" style="margin:0 0 8px"><dt>Main category</dt><dd>${esc(OB.cat)}</dd><dt>Activity type</dt><dd>${esc(OB.act||'—')}</dd></dl>${getActiveObSections().map(x=>`<div class="dash"></div><h2 style="font-size:16px">${esc(x[0])}</h2><dl class="kv" style="margin:12px 0 0">${x[1].map(q=>`<dt>${esc(q[1])}</dt><dd>${esc(formatObAnswer(OB.a[q[0]]))||'—'}</dd>`).join('')}</dl>`).join('')}</div>`}
+function obDone(){const secs=getActiveObSections();const catObj=Array.isArray(OB_API_CATS)?OB_API_CATS.find(c=>c.code===OB.cat):null;const subObj=catObj&&Array.isArray(catObj.subtypes)?catObj.subtypes.find(s=>s.code===OB.act):null;return obTop('Onboarding',obCrumb())+`<div class="note ok"><b>✓</b><span>Submitted. Your account manager has been notified and will prepare your brand brief.</span></div><div class="card"><div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><h2>Your answers</h2><span class="pill ok">Submitted</span></div><dl class="kv" style="margin:0 0 8px"><dt>Main category</dt><dd>${esc(catObj?.label||OB.cat)}</dd><dt>Activity type</dt><dd>${esc(subObj?.label||OB.act||'—')}</dd></dl>${secs.map(x=>`<div class="dash"></div><h2 style="font-size:16px">${esc(x[0])}</h2><dl class="kv" style="margin:12px 0 0">${x[1].map(q=>`<dt>${esc(q[1])}</dt><dd>${esc(formatObAnswer(OB.a[q[0]]))||'—'}</dd>`).join('')}</dl>`).join('')}</div>`}
 function obPage(){return OB.submitted?obDone():OB.step==='category'?obCat():OB.step==='sections'?obSecs():obForm()}
 function clientBrand(){const cb=curClientBrand(),b=D.brands.rows.find(x=>x.name===cb)||D.brands.rows[0]||{name:cb,status:'ACTIVE',industry:'—',accountManagerId:'—'},s=sg(b.name),SL={none:'Not started',uploaded:'Being prepared',am:'Being prepared',client:'Waiting for your decision',answered:'Your answer was sent',forwarded:s.out==='approved'?'Approved':'Revision in progress'}[s.st];
 return `<div class="ph"><div><span class="eb">Client</span><h1>Brands</h1><p>Your brand at a glance. This page is view-only.</p></div></div><div class="bh"><div class="lg">${esc(b.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div style="flex:1"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h1 style="font-size:26px">${esc(b.name)}</h1>${pill(b.status)}</div><div class="mute">${esc(b.industry||'—')}</div></div></div>
