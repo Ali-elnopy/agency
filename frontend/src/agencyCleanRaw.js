@@ -81,11 +81,17 @@ function safeUrl(u){
  try{const p=new URL(s);return p.protocol==='http:'||p.protocol==='https:'?s:''}catch{return ''}
 }
 function isAllowedPage(role,page){
- const allowed=NAV[role]||NAV.admin;
+ const allowed=NAV[role];
+ // An unknown / missing role must never be treated as admin.
+ if(!allowed)return false;
  return Boolean(page&&(allowed.includes(page)||page==='notifications'));
 }
 function enforceRoleRoute(){
- const allowed=NAV[S.role]||NAV.admin;
+ const allowed=NAV[S.role];
+ if(!allowed){
+  if(S.authed){S.authed=false;S.auth='login';S.page=null}
+  return true;
+ }
  if(!isAllowedPage(S.role,S.page)){
   S.page=allowed[0];S.brand=null;S.sub=null;S.det=null;return true;
  }
@@ -1280,6 +1286,15 @@ const DEMO_ACCOUNTS={
  'sara@lumen.com':{password:'Client123456!',role:'client',fullName:'Sara Nabil',subtitle:'Client · Lumen Skincare'},
  'client@orvia.com':{password:'Client123456!',role:'client',fullName:'Sara Nabil',subtitle:'Client · Lumen Skincare'}
 };
+/* Demo accounts and locally-created users/brands have a password stored in
+ * this browser. They should sign in instantly from local data instead of
+ * waiting on a backend round-trip that may be down or slow. */
+function hasLocalDemoPassword(email){
+ const em=String(email||'').trim().toLowerCase();
+ if(!em)return false;
+ if(DEMO_ACCOUNTS[em])return true;
+ return Boolean(loadDemoPwMap()[em]);
+}
 const UI_ROLE_KEY={Admin:'admin','Account Manager':'am','Content Creator':'cc','Team Leader':'cc',Creative:'emp',Client:'client'};
 const AUTH_LOCKOUT={};
 const AUTH_AUDIT=[];
@@ -5780,12 +5795,40 @@ function clearApiTokens(){
 }
 
 let _refreshInFlight=null;
+
+/*
+ * Network resilience: a dead/slow backend used to make every sign-in and
+ * account creation wait ~4s before the local demo fallback kicked in.
+ * - Abort any request after API_TIMEOUT_MS instead of hanging.
+ * - Trip a short circuit breaker after a 5xx / timeout / network error so the
+ *   following requests fail instantly instead of waiting again.
+ * - Reset the breaker as soon as any request succeeds.
+ */
+const API_TIMEOUT_MS=6000;
+let _apiDownUntil=0;
+function apiIsDown(){return Date.now()<_apiDownUntil}
+function markApiDown(){_apiDownUntil=Date.now()+20000}
+function apiDownError(){const e=new Error('API is temporarily unavailable. Working offline.');e.status=503;e.circuit=true;return e}
+async function fetchWithTimeout(url,opts={},ms=API_TIMEOUT_MS){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),ms);
+ try{return await fetch(url,{...opts,signal:controller.signal})}
+ finally{clearTimeout(timer)}
+}
+
 async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
+ if(apiIsDown())throw apiDownError();
  const headers={};
  if(!isForm&&body!==undefined)headers['Content-Type']='application/json';
  const tok=getApiToken();
  if(auth&&tok)headers['Authorization']='Bearer '+tok;
- const res=await fetch(API_BASE+path,{method,headers,body:isForm?body:(body!==undefined?JSON.stringify(body):undefined)});
+ let res;
+ try{
+  res=await fetchWithTimeout(API_BASE+path,{method,headers,body:isForm?body:(body!==undefined?JSON.stringify(body):undefined)});
+ }catch{
+  markApiDown();
+  throw apiDownError();
+ }
  if(res.status===401&&auth){
   purgeLegacyLocalTokens();
   let rt='';
@@ -5793,7 +5836,7 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
   if(rt){
    if(!_refreshInFlight){
     _refreshInFlight=(async()=>{
-     const rRes=await fetch(API_BASE+'/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:rt})}).catch(()=>null);
+     const rRes=await fetchWithTimeout(API_BASE+'/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken:rt})}).catch(()=>null);
      if(!rRes||!rRes.ok)return null;
      const rJson=await rRes.json().catch(()=>null);
      const newAt=rJson?.data?.accessToken;
@@ -5805,9 +5848,9 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
    const refreshedAt=await _refreshInFlight;
    if(refreshedAt){
     headers['Authorization']='Bearer '+refreshedAt;
-    const retry=await fetch(API_BASE+path,{method,headers,body:isForm?body:(body!==undefined?JSON.stringify(body):undefined)});
+    const retry=await fetchWithTimeout(API_BASE+path,{method,headers,body:isForm?body:(body!==undefined?JSON.stringify(body):undefined)});
     const retryJson=await retry.json().catch(()=>null);
-    if(!retry.ok)throw new Error(retryJson?.message||'API request failed');
+    if(!retry.ok){if(retry.status>=500)markApiDown();throw new Error(retryJson?.message||'API request failed')}
     return retryJson?.data??retryJson;
    }
   }
@@ -5815,6 +5858,7 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
  }
  const json=await res.json().catch(()=>null);
  if(!res.ok||json?.success===false){
+  if(res.status>=500)markApiDown();
   let msg=json?.message||`${method} ${path} failed (${res.status})`;
   if(Array.isArray(json?.errors)&&json.errors.length){
    const details=json.errors.map(e=>(e?.field?`${e.field}: `:'')+(e?.message||'Invalid value')).join('; ');
@@ -5826,13 +5870,15 @@ async function apiCall(path,{method='GET',body,auth=true,isForm=false}={}){
   err.body=json;
   throw err;
  }
+ _apiDownUntil=0;
  return json?.data??json;
 }
 
 async function hydrateFromBackend(prefetchedMe){
  if((!S.authed&&!prefetchedMe)||S.offlineMode||!getApiToken())return;
  try{
-  const me=prefetchedMe||await apiCall('/auth/me').catch(()=>null);
+  const meRaw=prefetchedMe||await apiCall('/auth/me').catch(()=>null);
+  const me=meRaw?.user||meRaw;
   if(!me){clearApiTokens();return}
   S.currentUserId=me.id??null;
   const meRole=me.role?.name||me.role;
@@ -6174,6 +6220,14 @@ doLogin=async function(){
  S.busy=true;
  const _lbtn=document.getElementById('login-submit-btn');
  if(_lbtn){_lbtn.disabled=true;_lbtn.textContent='Signing in…';}
+ // Demo / locally-created accounts (including new brands and users) sign in
+ // instantly from local data — no backend round-trip.
+ if(hasLocalDemoPassword(rawEmail)){
+  S.busy=false;
+  S.offlineMode=true;
+  clearApiTokens();
+  return _origDoLogin();
+ }
  try{
   const data=await apiCall('/auth/login',{method:'POST',body:{email:rawEmail,password:v.password},auth:false});
   if(data?.accessToken){
@@ -6191,8 +6245,25 @@ doLogin=async function(){
    const apiTitle=data.user?.jobTitle?.name||'';
    S.backendRole=apiRole?String(apiRole).trim().toUpperCase():'';
    S.jobTitle=apiTitle||'';
-   const resolvedRole=resolveUiRole(apiRole,apiTitle);
-   if(resolvedRole)S.role=resolvedRole;
+   let resolvedRole=resolveUiRole(apiRole,apiTitle);
+   if(!resolvedRole&&data.user?.clientBrand?.name)resolvedRole='client';
+   if(!resolvedRole){
+    const em=String(data.user?.email||v.email||'').trim().toLowerCase();
+    const brandRow=D.brands.rows.find(b=>String(b.email||'').trim().toLowerCase()===em);
+    if(brandRow)resolvedRole='client';
+    else{
+     const localUser=D.users.rows.find(u=>String(u.email||'').trim().toLowerCase()===em);
+     if(localUser)resolvedRole=UI_ROLE_KEY[localUser.roleId]||'';
+    }
+   }
+   if(!resolvedRole){
+    clearApiTokens();
+    S.busy=false;
+    S.err.password='Signed in, but your role could not be determined. Ask an admin to check your account.';
+    toast('Your account role is missing.');
+    return render();
+   }
+   S.role=resolvedRole;
    S.currentUserId=data.user?.id??null;
    S.currentEmail=data.user?.email||v.email.trim().toLowerCase();
    if(S.role==='client'){
@@ -6321,6 +6392,8 @@ logout=function(){
  }
  S.offlineMode=false;
  S.currentUserId=null;S.backendRole='';S.jobTitle='';S.bf='all';S.btf='all';
+ // Do not let the previous session's role leak into the next login.
+ S.role=null;S.currentEmail=null;S.page=null;S.err={};S.busy=false;
  clearApiTokens();
  _origLogout();
 };
