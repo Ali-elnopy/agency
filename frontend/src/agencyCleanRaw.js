@@ -645,9 +645,9 @@ ${alRows.length?alRows.map(a=>`<div class="note ${a[0]==='er'?'':'wn'}" style="$
 <div class="card dark"><div class="ring"></div><span class="tag">Agency shape DNA</span><span class="mono" style="display:block;color:#BDBCC4;margin-top:16px">A quick tip</span><h2>Make the silhouette do the branding.</h2><p>Balance workloads, not just seats. Spreading brand ownership evenly across teams keeps creative momentum high and avoids bottlenecks.</p></div></div></div>`}
 function onboarding(){return `<div class="ph"><div><span class="eb">Client</span><h1>Client onboarding</h1><p>The onboarding details we have for your brand.</p></div></div>
 <div class="note"><b>ⓘ</b><span>Submitting answers is not available yet. This page is view-only.</span></div>
-<div class="g2" style="grid-template-columns:1.4fr 1fr"><div class="card tk" style="overflow:visible"><span class="eb" style="background:var(--lilac);color:#17171C">Lumen Skincare</span><h2 style="font-size:28px;margin:8px 0 4px">Onboarding summary</h2><div class="dash"></div>
+<div class="g2" style="grid-template-columns:1.4fr 1fr"><div class="card tk" style="overflow:visible"><span class="eb" style="background:var(--lilac);color:var(--ink)">Lumen Skincare</span><h2 style="font-size:28px;margin:8px 0 4px">Onboarding summary</h2><div class="dash"></div>
 <dl class="kv" style="margin:0"><dt>Main category</dt><dd>Beauty & Personal Care</dd><dt>Activity type</dt><dd>E-commerce</dd><dt>Template version</dt><dd class="mono" style="font-size:13px">v2.1</dd><dt>Status</dt><dd>${pill('SUBMITTED')}</dd><dt>Submitted at</dt><dd class="mono" style="font-size:13px">2026-10-28 14:20</dd></dl></div>
-<div class="card" style="background:var(--lilac);border-color:var(--lilac);color:#17171C"><div class="arch" style="background:#F2EFFF"><i style="background:var(--lilac)"></i></div><h2 style="margin-top:100px">What happens next</h2><p style="max-width:260px">Your account manager reviews your answers and prepares your brand brief.</p><button class="btn" disabled style="margin-top:16px;background:#fff">Submit answers</button></div></div>`}
+<div class="card" style="background:var(--lilac);border-color:var(--lilac);color:var(--ink)"><div class="arch" style="background:#F2EFFF"><i style="background:var(--lilac)"></i></div><h2 style="margin-top:100px">What happens next</h2><p style="max-width:260px">Your account manager reviews your answers and prepares your brand brief.</p><button class="btn" disabled style="margin-top:16px;background:var(--paper);color:var(--ink)">Submit answers</button></div></div>`}
 const PROFILE_STORE_KEY='orvia_profiles_v1';
 function loadProfilesMap(){try{return JSON.parse(localStorage.getItem(PROFILE_STORE_KEY)||'{}')||{}}catch{return{}}}
 function saveProfileStore(email,patch){
@@ -1201,7 +1201,7 @@ let gen=function(regenerate=false){
 /* shell */
 let go=function(p){const allowed=NAV[S.role];if(!allowed)return;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
 let setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}render()};
-let logout=function(){S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;render()};
+let logout=function(){S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;syncRoutePath('/login');render()};
 let view=function(sk=false){enforceRoleRoute();const v=$('#view');if(!v)return;if(S.role==='client')S.brand=curClientBrand();const k=S.page,f=()=>{v.innerHTML=PAGES[k]?PAGES[k]():listPage(k)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="sk" style="width:60%"></div><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,80)}else f()};
 let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=authView();return}saveSession();enforceRoleRoute();
  const m=ME[S.role],nav=NAV[S.role];
@@ -1212,9 +1212,30 @@ let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=a
  view()};
 /* auth */
 const LANDING_MSGS=[];
-function openLanding(){
+function syncRoutePath(path,replace=false){
+ try{
+  const cur=window.location.pathname||'/';
+  if(cur!==path||(path!=='/'&&window.location.hash)){
+   const fn=replace?'replaceState':'pushState';
+   if(history&&typeof history[fn]==='function')history[fn](null,'',path);
+  }
+ }catch{/* ignore in restricted/test environments */}
+}
+function openLanding(replace=false){
  S.auth='landing';S.err={};S.landingSent=false;
- try{if(window.location.hash!=='#landing')history.replaceState(null,'','#landing')}catch{/* ignore */}
+ syncRoutePath('/',replace);
+ render();
+}
+function goToSystem(){
+ S.err={};
+ if(S.authed){
+  S.auth='login';
+  syncRoutePath('/dashboard');
+  render();
+  return;
+ }
+ S.auth='login';
+ syncRoutePath('/login');
  render();
 }
 function sendLandingContact(){
@@ -1232,65 +1253,216 @@ function sendLandingContact(){
  toast('Message sent — our team will contact you soon.');
  render();
 }
+const LP_CASES=[
+ {id:'skincare',title:'Skincare Launch Campaign',cat:'Beauty & E-commerce',metric:'+240% Organic Reach',desc:'End-to-end launch strategy, visual identity, and multi-channel content rollout.',note:'Case study content supplied by agency',deliverables:['Brand positioning & AI Brief','24 launch reels & carousels','Creator seeding & community playbook'],results:['+240% organic reach in 60 days','3.2× landing page conversion lift','18K new qualified followers']},
+ {id:'roastery',title:'Specialty Roastery Rebrand',cat:'Food & Beverage',metric:'3.1× Engagement Lift',desc:'Brand voice refresh, monthly content system, and community growth playbooks.',note:'Case study content supplied by agency',deliverables:['Refreshed verbal & visual identity','Monthly editorial calendar','Short-form behind-the-scenes series'],results:['3.1× average engagement rate','+68% repeat online orders','42% lower paid acquisition cost']},
+ {id:'fitness',title:'Fitness Studio Digital Growth',cat:'Health & Wellness',metric:'120+ Assets / Month',desc:'Always-on reels production and structured campaign execution across platforms.',note:'Case study content supplied by agency',deliverables:['Weekly studio shoot & editing pipeline','Multi-platform publishing calendar','Monthly executive performance reports'],results:['120+ high-performing assets/month','2.8× trial class bookings','94% on-time campaign delivery']}
+];
+function lpFilterCases(cat){
+ S.lpCaseCat=cat||'All';
+ render();
+}
+function lpOpenCase(id){
+ const c=LP_CASES.find(x=>x.id===id);
+ if(!c)return;
+ modal(`<div class="dlg" style="max-width:600px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+   <span class="tag lc">${esc(c.cat)}</span>
+   <span class="lp-case-metric">${esc(c.metric)}</span>
+  </div>
+  <h2 style="margin:6px 0 8px">${esc(c.title)}</h2>
+  <p class="mute" style="margin:0 0 18px;line-height:1.6">${esc(c.desc)}</p>
+  <div class="g2" style="gap:14px;margin-bottom:18px">
+   <div class="card" style="padding:16px;background:var(--canvas)"><b style="font-size:13px;display:block;margin-bottom:8px">Deliverables</b><ul class="lp-pkg-list">${c.deliverables.map(d=>`<li>${esc(d)}</li>`).join('')}</ul></div>
+   <div class="card" style="padding:16px;background:var(--canvas)"><b style="font-size:13px;display:block;margin-bottom:8px">Key Outcomes</b><ul class="lp-pkg-list">${c.results.map(r=>`<li>${esc(r)}</li>`).join('')}</ul></div>
+  </div>
+  <div class="ft"><button type="button" class="btn" onclick="closeM()">Close</button><button type="button" class="btn p" onclick="closeM();lpPickPkg('Case study inquiry: ${esc(c.title)}')">Request similar campaign →</button></div>
+ </div>`);
+}
+function lpPickPkg(label){
+ S.landingSent=false;
+ S.lpDraftMsg=`Hi ORVIA team, I'm interested in the ${label} package. Here are a few details about our brand:`;
+ render();
+ setTimeout(()=>{
+  const el=document.getElementById('lp-contact');
+  if(el&&el.scrollIntoView)el.scrollIntoView({behavior:'smooth',block:'start'});
+  const msg=document.getElementById('lc-msg');
+  if(msg){msg.value=S.lpDraftMsg;msg.focus()}
+ },40);
+}
+function lpToggleFaq(idx){
+ S.lpFaqOpen=S.lpFaqOpen===idx?-1:idx;
+ render();
+}
 function landingView(){
  const svcs=[
-  ['Brand Strategy','Market positioning, audience architecture, and editorial voice tailored to each brand.','var(--lilac)'],
-  ['Content Production','Short-form video, reels, carousels, and visual storytelling built for modern feeds.','var(--peach)'],
-  ['Social & Community','Always-on publishing schedules, campaign management, and audience growth.','var(--sky)'],
-  ['Performance Insights','Monthly performance tracking, executive summaries, and continuous optimization.','var(--mint)']
+  ['✦','Brand Strategy','Market positioning, audience architecture, and editorial voice tailored to each brand.','var(--lilac)'],
+  ['▶','Content Production','Short-form video, reels, carousels, and visual storytelling built for modern feeds.','var(--peach)'],
+  ['◎','Social & Community','Always-on publishing schedules, campaign management, and audience growth.','var(--sky)'],
+  ['↗','Performance Insights','Monthly performance tracking, executive summaries, and continuous optimization.','var(--mint)']
  ];
- const cases=[
-  ['Skincare Launch Campaign','Beauty & E-commerce','End-to-end launch strategy, visual identity, and multi-channel content rollout.','Case study content supplied by agency'],
-  ['Specialty Roastery Rebrand','Food & Beverage','Brand voice refresh, monthly content system, and community growth playbooks.','Case study content supplied by agency'],
-  ['Fitness Studio Digital Growth','Health & Wellness','Always-on reels production and structured campaign execution across platforms.','Case study content supplied by agency']
+ const steps=[
+  ['01','Discovery & Brief','Structured onboarding and AI-assisted brand briefs align every stakeholder from day one.'],
+  ['02','Strategy & Planning','Channel-specific monthly plans and campaign calendars approved in one place.'],
+  ['03','Creative Execution','Assigned production tasks, live review loops, and seamless client sign-off.'],
+  ['04','Measure & Scale','Monthly performance reports that turn insights into next month’s winning content.']
  ];
- return `<div style="min-height:100vh;background:var(--canvas);color:var(--ink)">
-  <header style="max-width:1120px;margin:0 auto;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
-   <div class="logo" style="margin:0"><i></i><div><b>ORVIA</b><small>Creative &amp; Digital Agency</small></div></div>
-   <nav style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
-    <a class="lk" href="#lp-about" style="text-decoration:none;color:var(--ink)">About</a>
-    <a class="lk" href="#lp-services" style="text-decoration:none;color:var(--ink)">Services</a>
-    <a class="lk" href="#lp-portfolio" style="text-decoration:none;color:var(--ink)">Case Studies</a>
-    <a class="lk" href="#lp-contact" style="text-decoration:none;color:var(--ink)">Contact</a>
-    <button type="button" class="btn p sm" onclick="S.auth='login';S.err={};try{history.replaceState(null,'',window.location.pathname)}catch{};render()">Sign in →</button>
-   </nav>
-  </header>
-  <main style="max-width:1120px;margin:0 auto;padding:24px 24px 64px">
-   <section id="lp-about" class="card" style="padding:40px 32px;margin-bottom:28px;background:var(--ink);color:#F4F3EF">
-    <span class="tag" style="background:transparent;color:#F4F3EF;border-color:#55555E">Public Agency Showcase · No Login Required</span>
-    <h1 style="font-size:38px;line-height:1.15;margin:16px 0 12px;color:#fff">Strategy, content, and creative execution under one roof.</h1>
-    <p style="max-width:640px;color:#CFCED6;font-size:16px;margin:0 0 24px">ORVIA partners with ambitious brands to build clear brand strategies, produce standout social content, and deliver measurable monthly growth.</p>
-    <div style="display:flex;gap:12px;flex-wrap:wrap">
-     <a class="btn p" href="#lp-contact" style="background:var(--lilac);color:#17171C;border-color:var(--lilac);text-decoration:none">Get in touch</a>
-     <a class="btn" href="#lp-portfolio" style="background:transparent;color:#fff;border-color:#55555E;text-decoration:none">Explore Case Studies</a>
+ const pkgs=[
+  {name:'Launch',tag:'For emerging brands',desc:'Build your foundation with a sharp strategy and consistent monthly content.',items:['AI-assisted Brand Brief & Strategy','12–16 monthly social assets','1–2 managed platforms','Monthly performance summary'],pop:false},
+  {name:'Growth',tag:'Most popular for scaling teams',desc:'Full-funnel creative production, multi-channel campaigns, and dedicated account management.',items:['Everything in Launch','30+ reels, carousels & campaign assets','Up to 4 managed platforms','Dedicated Account Manager & live client portal','Monthly AI-powered growth report'],pop:true},
+  {name:'Enterprise',tag:'For multi-brand portfolios',desc:'Custom creative squads, high-volume production, and executive reporting across markets.',items:['Dedicated multi-role creative team','Unlimited campaign workflows & reviews','Multi-brand workspace & custom SLA','Bi-weekly strategy & executive reviews'],pop:false}
+ ];
+ const tests=[
+  {quote:'ORVIA turned our scattered social presence into a structured growth engine. Having strategy, approvals, and reports in one workspace saved our team hours every week.',name:'Nadia Mansour',role:'Founder, Lumen Skincare'},
+  {quote:'Their creative direction and monthly content system tripled our engagement in one quarter. Every deliverable arrives on time and on-brand.',name:'Karim El-Sayed',role:'Marketing Lead, Roastery Co.'},
+  {quote:'The transparency inside ORVIA’s client portal is unmatched — we review calendars, request edits, and track results without endless email threads.',name:'Salma Tarek',role:'Co-Founder, Pulse Fitness'}
+ ];
+ const faqs=[
+  ['How long does client onboarding take?','Onboarding takes less than 15 minutes through our structured questionnaire. Within 48 hours, your Account Manager generates your Brand Brief and kicks off strategy planning.'],
+  ['How do clients review and approve content?','Every client gets access to the ORVIA Client Portal to review monthly plans, inspect individual content items, leave feedback, and approve posts with one click.'],
+  ['Which social platforms do you manage?','We manage Instagram, TikTok, LinkedIn, YouTube Shorts, Facebook, and X — tailored to where your audience is most active.'],
+  ['Can we upgrade or customize our monthly package?','Yes. You can start with Launch or Growth and scale deliverables, channels, or campaign support at any time as your brand grows.']
+ ];
+ const activeCat=S.lpCaseCat||'All';
+ const cats=['All',...LP_CASES.map(c=>c.cat)];
+ const visibleCases=activeCat==='All'?LP_CASES:LP_CASES.filter(c=>c.cat===activeCat);
+ const openFaq=typeof S.lpFaqOpen==='number'?S.lpFaqOpen:0;
+ return `<div class="lp-wrap">
+  <div class="lp-nav-outer">
+   <header class="lp-nav">
+    <div class="logo" style="margin:0;cursor:pointer" onclick="window.scrollTo({top:0,behavior:'smooth'})"><i></i><div><b>ORVIA</b><small>Creative &amp; Digital Agency</small></div></div>
+    <nav class="lp-nav-links" aria-label="Landing navigation">
+     <a href="#lp-about">About</a>
+     <a href="#lp-services">Services</a>
+     <a href="#lp-portfolio">Case Studies</a>
+     <a href="#lp-packages">Packages</a>
+     <a href="#lp-faq">FAQ</a>
+     <a href="#lp-contact">Contact</a>
+     <button type="button" class="btn sm t" onclick="toggleTheme()" aria-label="${S.theme==='dark'?'Switch to light mode':'Switch to dark mode'}" title="${S.theme==='dark'?'Light mode':'Dark mode'}" style="width:36px;height:36px;padding:0;justify-content:center;border-radius:50%;font-size:15px">${S.theme==='dark'?'☀':'☾'}</button>
+     <button type="button" class="btn p sm" onclick="goToSystem()">Go to System →</button>
+    </nav>
+   </header>
+  </div>
+  <main class="lp-main">
+   <section id="lp-about" class="lp-hero">
+    <div class="lp-orb a"></div>
+    <div class="lp-orb b"></div>
+    <div style="position:relative;z-index:2">
+     <span class="lp-badge"><span class="lp-dot"></span>Public Agency Showcase · No Login Required</span>
+     <h1>Strategy, content, and <span class="lp-grad">creative execution</span> under one roof.</h1>
+     <p class="lp-hero-sub">ORVIA partners with ambitious brands to build clear brand strategies, produce standout social content, and deliver measurable monthly growth.</p>
+     <div class="lp-hero-ctas">
+      <a class="btn p lp-cta-primary" href="#lp-contact" style="text-decoration:none">Get in touch</a>
+      <a class="btn lp-cta-ghost" href="#lp-portfolio" style="text-decoration:none">Explore Case Studies</a>
+     </div>
+     <div class="lp-kpis">
+      <div class="lp-kpi"><b>40+</b><span>Active Brands</span></div>
+      <div class="lp-kpi"><b>3.4×</b><span>Avg. Reach Growth</span></div>
+      <div class="lp-kpi"><b>98%</b><span>Client Retention</span></div>
+     </div>
+    </div>
+    <div class="lp-stage" aria-hidden="true">
+     <div class="lp-preview">
+      <div class="lp-preview-top">
+       <div class="lp-dots"><i></i><i></i><i></i></div>
+       <span style="font-size:11px;color:#CFCED6;font-weight:600">ORVIA Workspace · Live Flow</span>
+      </div>
+      <div class="lp-flow">
+       <div class="lp-flow-item"><span><b>01</b> Brand Strategy &amp; AI Brief</span><span class="lp-flow-pill" style="background:rgba(143,217,182,.18);color:#8FD9B6">Approved</span></div>
+       <div class="lp-flow-item"><span><b>02</b> Monthly Content Calendar</span><span class="lp-flow-pill" style="background:rgba(220,214,255,.18);color:#DCD6FF">In Production</span></div>
+       <div class="lp-flow-item"><span><b>03</b> Client Review &amp; Publishing</span><span class="lp-flow-pill" style="background:rgba(156,214,238,.18);color:#9CD6EE">Scheduled</span></div>
+       <div class="lp-flow-item"><span><b>04</b> Monthly Growth Report</span><span class="lp-flow-pill" style="background:rgba(242,209,132,.18);color:#F2D184">AI Insights</span></div>
+      </div>
+      <div class="lp-prog"><i></i></div>
+     </div>
     </div>
    </section>
-   <section id="lp-services" style="margin-bottom:32px">
-    <span class="eb">What we do</span>
-    <h2 style="font-size:26px;margin:6px 0 16px">Services</h2>
-    <div class="cards">${svcs.map(([t,d,bg])=>`<div class="card" style="background:${bg}"><h3 style="margin:0 0 8px;font-size:18px">${esc(t)}</h3><p style="margin:0;color:#2E2E35">${esc(d)}</p></div>`).join('')}</div>
-   </section>
-   <section id="lp-portfolio" style="margin-bottom:32px">
-    <div style="display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-     <div><span class="eb">Selected work</span><h2 style="font-size:26px;margin:6px 0 0">Portfolio &amp; Case Studies</h2></div>
-     <span class="mute" style="font-size:12px">Note: Final copy, images &amp; case studies are supplied by the company.</span>
+
+   <section id="lp-services" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">What we do</span><h2>Services built for modern brands</h2></div>
+     <span class="mute" style="font-size:13px">End-to-end creative &amp; strategic execution</span>
     </div>
-    <div class="cards">${cases.map(([t,cat,desc,noteTxt])=>`<div class="card"><span class="tag lc">${esc(cat)}</span><h3 style="margin:10px 0 8px;font-size:18px">${esc(t)}</h3><p class="mute" style="margin:0 0 12px">${esc(desc)}</p><div class="mute" style="font-size:11px;border-top:1px solid var(--line);padding-top:8px">${esc(noteTxt)}</div></div>`).join('')}</div>
+    <div class="lp-grid-4">${svcs.map(([icon,t,d,bg])=>`<div class="lp-svc" style="background:${bg}"><div class="lp-svc-ic">${icon}</div><h3 style="margin:0 0 8px;font-size:18px;color:var(--ink)">${esc(t)}</h3><p style="margin:0;font-size:14px;line-height:1.55;color:var(--ink);opacity:.85">${esc(d)}</p></div>`).join('')}</div>
    </section>
-   <section id="lp-contact" class="card" style="padding:32px">
-    <span class="eb">Contact us</span>
-    <h2 style="font-size:26px;margin:6px 0 6px">Start a conversation</h2>
-    <p class="mute" style="margin:0 0 20px">Tell us about your brand and goals — no account needed.</p>
-    ${S.landingSent?`<div class="note ok" role="status"><b>✓</b><span>Thank you! Your message has been received. Our team will reach out shortly.</span></div><button type="button" class="btn sm" style="margin-top:12px" onclick="S.landingSent=false;render()">Send another message</button>`:`
-    <div class="pg">
-     <div class="fl ${S.err.lcName?'bad':''}"><label>Full Name *</label><input id="lc-name" placeholder="Your name">${S.err.lcName?`<small>${esc(S.err.lcName)}</small>`:''}</div>
-     <div class="fl ${S.err.lcEmail?'bad':''}"><label>Email *</label><input id="lc-email" type="email" placeholder="you@company.com">${S.err.lcEmail?`<small>${esc(S.err.lcEmail)}</small>`:''}</div>
-     <div class="fl" style="grid-column:1/-1"><label>Company / Brand</label><input id="lc-company" placeholder="Optional"></div>
-     <div class="fl ${S.err.lcMsg?'bad':''}" style="grid-column:1/-1"><label>Message *</label><textarea id="lc-msg" placeholder="Tell us what you are looking for…"></textarea>${S.err.lcMsg?`<small>${esc(S.err.lcMsg)}</small>`:''}</div>
+
+   <section id="lp-process" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">How we work</span><h2>From brief to measurable growth</h2></div>
+     <span class="mute" style="font-size:13px">One connected workflow for agency teams &amp; clients</span>
     </div>
-    <div class="ft" style="justify-content:flex-start"><button type="button" class="btn p" onclick="sendLandingContact()">Send message</button></div>`}
+    <div class="lp-steps">${steps.map(([num,t,d])=>`<div class="lp-step"><span class="lp-step-num">STEP ${num}</span><h3 style="margin:0 0 8px;font-size:16px">${esc(t)}</h3><p class="mute" style="margin:0;font-size:13px;line-height:1.55">${esc(d)}</p></div>`).join('')}</div>
+   </section>
+
+   <section id="lp-portfolio" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">Selected work</span><h2>Portfolio &amp; Case Studies</h2></div>
+     <span class="mute" style="font-size:12px">Click any case study to view deliverables &amp; outcomes</span>
+    </div>
+    <div class="lp-filters" role="tablist" aria-label="Filter case studies">${cats.map(cat=>`<button type="button" class="lp-filter ${activeCat===cat?'on':''}" onclick="lpFilterCases('${esc(cat)}')">${esc(cat)}</button>`).join('')}</div>
+    <div class="cards">${visibleCases.map(c=>`<div class="card lp-case" onclick="lpOpenCase('${c.id}')" role="button" tabindex="0"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="tag lc">${esc(c.cat)}</span><span class="lp-case-metric">${esc(c.metric)}</span></div><h3 style="margin:4px 0 0;font-size:19px">${esc(c.title)}</h3><p class="mute" style="margin:0;font-size:14px;line-height:1.55;flex:1">${esc(c.desc)}</p><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px"><span class="mute">${esc(c.note)}</span><b style="color:#6B5FC7">View details →</b></div></div>`).join('')}</div>
+   </section>
+
+   <section id="lp-packages" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">Engagement models</span><h2>Flexible packages for every stage</h2></div>
+     <span class="mute" style="font-size:13px">Select a package to pre-fill your inquiry below</span>
+    </div>
+    <div class="lp-pkgs">${pkgs.map(p=>`<div class="lp-pkg ${p.pop?'pop':''}">${p.pop?'<span class="lp-pkg-badge">Most Popular</span>':''}<div><span class="mono mute" style="font-size:11px;text-transform:uppercase">${esc(p.tag)}</span><h3 style="margin:4px 0 6px;font-size:24px">${esc(p.name)}</h3><p class="mute" style="margin:0;font-size:13px;line-height:1.55">${esc(p.desc)}</p></div><ul class="lp-pkg-list">${p.items.map(it=>`<li>${esc(it)}</li>`).join('')}</ul><button type="button" class="btn ${p.pop?'p':''}" style="width:100%;justify-content:center" onclick="lpPickPkg('${esc(p.name)}')">Choose ${esc(p.name)} →</button></div>`).join('')}</div>
+   </section>
+
+   <section id="lp-testimonials" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">Client stories</span><h2>Trusted by ambitious teams</h2></div>
+     <span class="mute" style="font-size:13px">4.9 / 5 average partner satisfaction</span>
+    </div>
+    <div class="lp-tests">${tests.map(t=>`<div class="lp-test"><div class="lp-stars" aria-label="5 out of 5 stars">★★★★★</div><p style="margin:0;font-size:14px;line-height:1.65;flex:1">“${esc(t.quote)}”</p><div style="border-top:1px solid var(--line);padding-top:12px"><b style="display:block;font-size:14px">${esc(t.name)}</b><span class="mute" style="font-size:12px">${esc(t.role)}</span></div></div>`).join('')}</div>
+   </section>
+
+   <section id="lp-faq" class="lp-sec">
+    <div class="lp-sec-head">
+     <div><span class="eb">Questions</span><h2>Frequently asked questions</h2></div>
+     <span class="mute" style="font-size:13px">Everything you need to know before we start</span>
+    </div>
+    <div class="lp-faq">${faqs.map(([q,a],idx)=>`<div class="lp-faq-item ${openFaq===idx?'open':''}"><button type="button" class="lp-faq-q" aria-expanded="${openFaq===idx}" onclick="lpToggleFaq(${idx})"><span>${esc(q)}</span><span class="lp-faq-ic">+</span></button><div class="lp-faq-a">${esc(a)}</div></div>`).join('')}</div>
+   </section>
+
+   <section id="lp-contact" class="card lp-sec" style="padding:36px">
+    <div class="lp-contact-grid">
+     <div>
+      <span class="eb">Contact us</span>
+      <h2 style="font-size:28px;margin:8px 0 10px">Start a conversation</h2>
+      <p class="mute" style="margin:0 0 22px;line-height:1.6">Tell us about your brand and goals — no account needed. Our account team will get back to you with a tailored plan.</p>
+      <div style="display:grid;gap:10px">
+       <div class="note ok" style="margin:0"><b>✓</b><span>Response within 24 business hours</span></div>
+       <div class="note" style="margin:0"><b>✦</b><span>Dedicated Account Manager &amp; Creative Team</span></div>
+      </div>
+     </div>
+     <div>
+      ${S.landingSent?`<div class="note ok" role="status"><b>✓</b><span>Thank you! Your message has been received. Our team will reach out shortly.</span></div><button type="button" class="btn sm" style="margin-top:12px" onclick="S.landingSent=false;render()">Send another message</button>`:`
+      <div class="pg">
+       <div class="fl ${S.err.lcName?'bad':''}"><label>Full Name *</label><input id="lc-name" placeholder="Your name">${S.err.lcName?`<small>${esc(S.err.lcName)}</small>`:''}</div>
+       <div class="fl ${S.err.lcEmail?'bad':''}"><label>Email *</label><input id="lc-email" type="email" placeholder="you@company.com">${S.err.lcEmail?`<small>${esc(S.err.lcEmail)}</small>`:''}</div>
+       <div class="fl" style="grid-column:1/-1"><label>Company / Brand</label><input id="lc-company" placeholder="Optional"></div>
+       <div class="fl ${S.err.lcMsg?'bad':''}" style="grid-column:1/-1"><label>Message *</label><textarea id="lc-msg" placeholder="Tell us what you are looking for…">${esc(S.lpDraftMsg||'')}</textarea>${S.err.lcMsg?`<small>${esc(S.err.lcMsg)}</small>`:''}</div>
+      </div>
+      <div class="ft" style="justify-content:flex-start"><button type="button" class="btn p" onclick="sendLandingContact()">Send message →</button></div>`}
+     </div>
+    </div>
    </section>
   </main>
+  <footer class="lp-footer">
+   <div style="display:flex;align-items:center;gap:10px"><b style="color:var(--ink)">ORVIA</b><span>· Creative &amp; Digital Agency</span></div>
+   <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+    <a class="lk" href="#lp-services" style="text-decoration:none;color:var(--mute)">Services</a>
+    <a class="lk" href="#lp-portfolio" style="text-decoration:none;color:var(--mute)">Case Studies</a>
+    <a class="lk" href="#lp-packages" style="text-decoration:none;color:var(--mute)">Packages</a>
+    <a class="lk" href="#lp-faq" style="text-decoration:none;color:var(--mute)">FAQ</a>
+    <a class="lk" href="#lp-contact" style="text-decoration:none;color:var(--mute)">Contact</a>
+    <button type="button" class="btn sm" onclick="goToSystem()">Go to System →</button>
+   </div>
+  </footer>
+  <button type="button" class="lp-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top" title="Back to top">↑</button>
  </div>`;
 }
 function authView(){
@@ -1502,7 +1674,7 @@ let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
 view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
-render=function(sk=false){const a=$('#app');if(!a)return;applyTheme();if(!S.authed){a.innerHTML=authView();return}saveSession();enforceRoleRoute();
+render=function(sk=false){const a=$('#app');if(!a)return;applyTheme();if(S.auth==='landing'){a.innerHTML=landingView();return}if(!S.authed){a.innerHTML=authView();return}if(window.location.pathname==='/'||window.location.pathname==='/login')syncRoutePath('/dashboard',true);saveSession();enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
@@ -3235,10 +3407,10 @@ tasksPage=function(){const R=S.role,me=MEN[R],mgr=R==='admin'||R==='am',team=mgr
  L=base.filter(t=>(S.ts==='all'||t.status===S.ts)&&(tp==='all'||t.priority===tp)&&(tkf==='all'||t.kind===tkf)&&matchDeadline(t)&&[t.title,t.brand,t.assignee,...(t.ctx||[])].join(' ').toLowerCase().includes(q)),
  st=[['Total tasks',base.length],['Overdue',n(isOd),1],['Due soon',n(isDueSoon)],['In progress',n(t=>t.status==='IN_PROGRESS')],['Completed',n(t=>t.status==='COMPLETED')]],
  sg2=(k,_v,l)=>`<div class="seg" role="group" style="margin:0">${l.map(x=>`<button class="${S[k]===x[0]?'on':''}" aria-pressed="${S[k]===x[0]}" onclick="S.${k}='${x[0]}';view(false)">${x[1]}</button>`).join('')}</div>`;
- const hlStyle=t=>{const od=isOd(t),nc=t.status==='NEEDS_CHANGES';if(!od&&!nc)return '';return 'background:#FFF5F3;border-left:4px solid var(--et)'};
+ const hlStyle=t=>{const od=isOd(t),nc=t.status==='NEEDS_CHANGES';if(!od&&!nc)return '';return 'background:var(--eb);border-left:4px solid var(--et)'};
  const hlAttr=t=>{const od=isOd(t),nc=t.status==='NEEDS_CHANGES';return od?' data-highlight="overdue"':nc?' data-highlight="needs-changes"':''};
  const workLinkHtml=t=>{const wl=getTaskWorkLink(t);const su=wl&&safeUrl(wl);const sn=getTaskSubmissionNotes(t);return (su?`<div style="font-size:12px;margin-top:4px" data-work-link-for="${t.id}"><b>Work Link:</b> <button class="lk" type="button" style="border:0;background:none;padding:0;cursor:pointer" onclick="openTaskWorkLink('${esc(su)}')">${esc(wl)}</button></div>`:'')+(sn?`<div style="font-size:12px;margin-top:2px" class="mute" data-work-notes-for="${t.id}"><b>Message:</b> ${esc(sn)}</div>`:'')};
- const changesCalloutHtml=t=>{if(t.status!=='NEEDS_CHANGES')return '';const fb=getTaskFeedback(t);return `<div style="font-size:12px;color:var(--et);margin-top:6px;padding:6px 8px;border-radius:8px;background:#FFEBE6;border:1px solid #F3B3A5" data-changes-callout="${t.id}"><b>Changes Requested — Action required</b>${fb?`<div style="margin-top:2px">💬 ${esc(fb)}</div>`:'<div style="margin-top:2px">Update your Work Link and message, then resubmit for review.</div>'}</div>`};
+ const changesCalloutHtml=t=>{if(t.status!=='NEEDS_CHANGES')return '';const fb=getTaskFeedback(t);return `<div style="font-size:12px;color:var(--et);margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--eb);border:1px solid var(--et)" data-changes-callout="${t.id}"><b>Changes Requested — Action required</b>${fb?`<div style="margin-top:2px">💬 ${esc(fb)}</div>`:'<div style="margin-top:2px">Update your Work Link and message, then resubmit for review.</div>'}</div>`};
  const row=t=>`<tr data-task-row="${t.id}" style="${hlStyle(t)}"${hlAttr(t)}><td><b>${esc(t.title)}</b>${isOd(t)?' <span class="pill er" style="font-size:10px">Overdue</span>':''}${changesCalloutHtml(t)}${workLinkHtml(t)}</td><td><span class="tag">${esc(TY[t.kind]||t.kind)}</span></td><td>${ctxPathHtml(t)}</td>${team?`<td>${esc(t.assignee)}</td>`:''}<td>${dl(t)}</td><td>${pill(t.priority)}</td><td>${pill(t.status)}</td><td><div class="ra">${abtn(t)}${tbtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${completeTaskBtn(t)}</div></td></tr>`,
  card=t=>`<div class="card tc" data-task-card="${t.id}" style="${hlStyle(t)}"${hlAttr(t)}><div style="display:flex;justify-content:space-between;gap:8px"><span class="tag lc">${esc(TY[t.kind]||t.kind)}</span><div style="display:flex;gap:4px;flex-wrap:wrap">${isOd(t)?'<span class="pill er">Overdue</span>':''}${pill(t.status)}</div></div><b style="font-size:16px">${esc(t.title)}</b>${changesCalloutHtml(t)}<div>${ctxPathHtml(t)}</div>${workLinkHtml(t)}<div style="display:flex;justify-content:space-between;align-items:end;gap:8px"><div>${dl(t)}<div class="mute" style="font-size:12px">${esc(t.assignee)}</div></div>${pill(t.priority)}</div><div class="dash" style="margin:2px 0"></div><div class="ra" style="justify-content:flex-start;flex-wrap:wrap">${abtn(t)}${tbtn(t)}<button class="btn sm t" onclick="tdet(${t.id})">Details</button>${mgr&&!DONE4.includes(t.status)?`<button class="btn sm" onclick="editTask(${t.id})">Edit</button>`:''}${completeTaskBtn(t)}</div></div>`;
  const errCard=S.taskErr?`<div class="note wn" role="alert" style="margin-bottom:16px;align-items:center;justify-content:space-between"><span><b>!</b> ${esc(S.taskErr)}</span><button class="btn sm p" onclick="S.taskErr='';view(false)">Retry</button></div>`:'';
@@ -7579,10 +7751,40 @@ function applyResetHash(){
  }
 }
 
+function handleRoutePopState(){
+ const p=(window.location.pathname||'/').replace(/\/+$/,'')||'/';
+ if(p==='/'){S.auth='landing';S.err={};render();return}
+ if(p==='/login'){
+  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true);render();return}
+  S.auth='login';S.err={};render();return;
+ }
+ if(p==='/dashboard'){
+  if(!S.authed){S.auth='login';S.err={};syncRoutePath('/login',true);render();return}
+  S.auth='login';render();return;
+ }
+ leaveDet();
+}
+function applyInitialRoute(){
+ if(window.location.hash.startsWith('#reset')){applyResetHash();return}
+ const p=(window.location.pathname||'/').replace(/\/+$/,'')||'/';
+ const h=(window.location.hash||'').toLowerCase();
+ if(p==='/login'||h==='#login'||h==='#signin'){
+  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true)}
+  else{S.auth='login';syncRoutePath('/login',true)}
+  return;
+ }
+ if(p==='/dashboard'||h==='#dashboard'){
+  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true)}
+  else{S.auth='login';syncRoutePath('/login',true)}
+  return;
+ }
+ // Default entry point (/) is the Landing Page.
+ S.auth='landing';
+}
 function cleanupOrviaListeners(){
  window.__orviaListenersBound=false;
  if(window.removeEventListener){
-  window.removeEventListener('popstate',leaveDet);
+  window.removeEventListener('popstate',handleRoutePopState);
   window.removeEventListener('hashchange',applyResetHash);
  }
  document.removeEventListener('keydown',onKeyDown);
@@ -7595,7 +7797,7 @@ function bindOrviaListeners(){
  if(window.__orviaListenersBound)return;
  window.__orviaListenersBound=true;
  if(window.addEventListener){
-  window.addEventListener('popstate',leaveDet);
+  window.addEventListener('popstate',handleRoutePopState);
   window.addEventListener('hashchange',applyResetHash);
  }
  document.addEventListener('keydown',onKeyDown);
@@ -7604,11 +7806,10 @@ if(typeof window.__orviaCleanup==='function')window.__orviaCleanup();
 window.__orviaCleanup=cleanupOrviaListeners;
 window.__orviaBindListeners=bindOrviaListeners;
 bindOrviaListeners();
-if(window.location.hash.startsWith('#reset'))applyResetHash();
-else if(window.location.hash==='#landing'||window.location.hash==='#home')S.auth='landing';
 
 applyTheme();
 // Restore the previous signed-in session (survives page refresh).
 if(restoreSession())bindOrviaListeners();
+applyInitialRoute();
 render();
-Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,submitTaskDetailEdit,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
+Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,goToSystem,syncRoutePath,lpFilterCases,lpOpenCase,lpPickPkg,lpToggleFaq,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,submitTaskDetailEdit,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
