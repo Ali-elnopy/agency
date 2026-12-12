@@ -1201,7 +1201,7 @@ let gen=function(regenerate=false){
 /* shell */
 let go=function(p){const allowed=NAV[S.role];if(!allowed)return;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};render()};
 let setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}render()};
-let logout=function(){S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;syncRoutePath('/login');render()};
+let logout=function(){const wasClient=S.role==='client'||S.portalMode==='portal';S.authed=false;S.auth='login';S.clientBrand=null;S.brand=null;S.portalMode=wasClient?'portal':'system';syncRoutePath(wasClient?'/portal/login':'/system/login');render()};
 let view=function(sk=false){enforceRoleRoute();const v=$('#view');if(!v)return;if(S.role==='client')S.brand=curClientBrand();const k=S.page,f=()=>{v.innerHTML=PAGES[k]?PAGES[k]():listPage(k)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="sk" style="width:60%"></div><div class="card"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>';setTimeout(f,80)}else f()};
 let render=function(){const a=$('#app');if(!a)return;if(!S.authed){a.innerHTML=authView();return}saveSession();enforceRoleRoute();
  const m=ME[S.role],nav=NAV[S.role];
@@ -1226,16 +1226,30 @@ function openLanding(replace=false){
  syncRoutePath('/',replace);
  render();
 }
-function goToSystem(){
+function goToPortal(){
  S.err={};
- if(S.authed){
+ S.portalMode='portal';
+ if(S.authed&&S.role==='client'){
   S.auth='login';
-  syncRoutePath('/dashboard');
+  syncRoutePath('/portal');
   render();
   return;
  }
  S.auth='login';
- syncRoutePath('/login');
+ syncRoutePath('/portal/login');
+ render();
+}
+function goToSystem(){
+ S.err={};
+ S.portalMode='system';
+ if(S.authed&&S.role&&S.role!=='client'){
+  S.auth='login';
+  syncRoutePath('/system');
+  render();
+  return;
+ }
+ S.auth='login';
+ syncRoutePath('/system/login');
  render();
 }
 function sendLandingContact(){
@@ -1339,7 +1353,7 @@ function landingView(){
      <a href="#lp-faq">FAQ</a>
      <a href="#lp-contact">Contact</a>
      <button type="button" class="btn sm t" onclick="toggleTheme()" aria-label="${S.theme==='dark'?'Switch to light mode':'Switch to dark mode'}" title="${S.theme==='dark'?'Light mode':'Dark mode'}" style="width:36px;height:36px;padding:0;justify-content:center;border-radius:50%;font-size:15px">${S.theme==='dark'?'☀':'☾'}</button>
-     <button type="button" class="btn p sm" onclick="goToSystem()">Go to System →</button>
+     <button type="button" class="btn p sm" onclick="goToPortal()">Client Portal →</button>
     </nav>
    </header>
   </div>
@@ -1459,7 +1473,7 @@ function landingView(){
     <a class="lk" href="#lp-packages" style="text-decoration:none;color:var(--mute)">Packages</a>
     <a class="lk" href="#lp-faq" style="text-decoration:none;color:var(--mute)">FAQ</a>
     <a class="lk" href="#lp-contact" style="text-decoration:none;color:var(--mute)">Contact</a>
-    <button type="button" class="btn sm" onclick="goToSystem()">Go to System →</button>
+    <button type="button" class="btn sm" onclick="goToSystem()">Agency Staff Login →</button>
    </div>
   </footer>
   <button type="button" class="lp-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top" title="Back to top">↑</button>
@@ -1473,7 +1487,11 @@ function authView(){
  const themeBtn=`<div class="auth-top"><button type="button" class="btn sm t" onclick="toggleTheme()">${S.theme==='dark'?'☀ Light':'☾ Dark'}</button></div>`;
  const isLockedErr=/locked|too many failed attempts/i.test(S.err.password||'');
  const lockHelp=isLockedErr?`<div class="note wn" role="status" style="margin:8px 0 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><span><b>🔒</b> Account locked? Resetting your password unlocks it immediately.</span><button type="button" class="btn sm p" onclick="S.forgotEmail=S.loginEmail||'';S.auth='forgot';S.loginNotice='';S.err={};render()">Reset &amp; unlock →</button></div>`:'';
- const login=`<h1>Welcome back</h1><p class="mute" style="margin:8px 0 20px">Sign in to your ORVIA workspace.</p>${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}${lockHelp}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.forgotEmail=S.loginEmail||S.forgotEmail||'';S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button id="login-submit-btn" class="btn p" ${S.busy?'disabled':''} onclick="doLogin()">${S.busy?'Signing in…':'Sign in'}</button></div>`;
+ const isPortal=S.portalMode==='portal';
+ const isSystem=S.portalMode==='system';
+ const loginTitle=isPortal?'Client Portal':isSystem?'Agency System':'Welcome back';
+ const loginSub=isPortal?'Sign in to review your brand strategy, content plans, and reports.':isSystem?'Sign in to your ORVIA Admin &amp; Staff workspace.':'Sign in to your ORVIA workspace.';
+ const login=`<span class="eb" style="margin-bottom:6px;display:inline-block">${isPortal?'Client Portal':isSystem?'Staff &amp; Admin':'ORVIA'}</span><h1>${loginTitle}</h1><p class="mute" style="margin:8px 0 20px">${loginSub}</p>${formError}${loginNotice}${F('email','Email','email','',S.loginEmail||S.forgotEmail||'')}${F('password','Password','password')}${lockHelp}<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><a class="lk" onclick="S.forgotEmail=S.loginEmail||S.forgotEmail||'';S.auth='forgot';S.loginNotice='';S.err={};render()">Forgot password?</a><button id="login-submit-btn" class="btn p" ${S.busy?'disabled':''} onclick="S._loginAttempt=true;doLogin()">${S.busy?'Signing in…':'Sign in'}</button></div>`;
  const forgot=`<h1>Reset your password</h1><p class="mute" style="margin:8px 0 20px">Enter the work email registered to your account and we’ll send a 6-digit verification code.</p>${formError}${F('email','Email','email','',S.forgotEmail||'')}<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn p" ${S.busy?'disabled':''} onclick="doForgot()">${S.busy?'Sending…':'Send verification code'}</button><a class="lk" onclick="S.auth='verify';S.sent=0;S.err={};render()">I have a code</a></div><div class="note" style="margin-top:14px"><b>i</b><span>For security, we never confirm whether an account exists with this email.</span></div><p><a class="lk" onclick="S.auth='login';S.sent=0;S.otp='';S.resetToken='';S.err={};render()">Back to sign in</a></p>`;
  const checks=passwordChecks(S.newPassword||'');
  const passed=checks.filter(c=>c.ok).length;
@@ -1674,7 +1692,24 @@ let _viewTimer=null;
 go=function(p){const allowed=NAV[S.role]||NAV.admin;S.page=isAllowedPage(S.role,p)?p:allowed[0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.open=false;S.err={};S.brand=null;S.sub=null;render(false)};
 setRole=function(r){S.role=r;S.page=NAV[r][0];S.q='';if(_searchTimer){clearTimeout(_searchTimer);_searchTimer=null}S.brand=null;S.sub=null;render(false)};
 view=function(sk=false){if(_viewTimer){clearTimeout(_viewTimer);_viewTimer=null}const redirected=enforceRoleRoute();const v=$('#view');if(!v)return;if(redirected){document.querySelectorAll('.nav button').forEach(b=>{const on=b.getAttribute('onclick')===`go('${S.page}')`;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})}if(S.role==='client')S.brand=curClientBrand();const f=()=>{v.innerHTML=S.page==='brands'&&S.brand?brandPage():PAGES[S.page]?PAGES[S.page]():listPage(S.page)};if(sk){v.innerHTML='<div class="sk" style="width:40%;height:34px"></div><div class="card"><div class="sk"></div><div class="sk"></div></div>';_viewTimer=setTimeout(()=>{_viewTimer=null;f()},80)}else f()};
-render=function(sk=false){const a=$('#app');if(!a)return;applyTheme();if(S.auth==='landing'){a.innerHTML=landingView();return}if(!S.authed){a.innerHTML=authView();return}if(window.location.pathname==='/'||window.location.pathname==='/login')syncRoutePath('/dashboard',true);saveSession();enforceRoleRoute();
+render=function(sk=false){const a=$('#app');if(!a)return;applyTheme();if(S.auth==='landing'){a.innerHTML=landingView();return}if(!S.authed){a.innerHTML=authView();return}
+ if(S.portalMode==='portal'&&S.role!=='client'){
+  const showErr=Boolean(S._loginAttempt);
+  S._loginAttempt=false;
+  S.authed=false;S.auth='login';S.err=showErr?{form:'This portal is for Clients only.'}:{};
+  clearSession();clearApiTokens();syncRoutePath('/portal/login',true);a.innerHTML=authView();return;
+ }
+ if(S.portalMode==='system'&&S.role==='client'){
+  const showErr=Boolean(S._loginAttempt);
+  S._loginAttempt=false;
+  S.authed=false;S.auth='login';S.err=showErr?{form:'Client accounts must sign in through the Client Portal.'}:{};
+  clearSession();clearApiTokens();syncRoutePath('/system/login',true);a.innerHTML=authView();return;
+ }
+ S._loginAttempt=false;
+ const targetPath=S.role==='client'?'/portal':'/system';
+ S.portalMode=S.role==='client'?'portal':'system';
+ if(window.location.pathname!==targetPath)syncRoutePath(targetPath,true);
+ saveSession();enforceRoleRoute();
  const p=getCurrentProfile(),nav=NAV[S.role],un=D.notifications.rows.filter(n=>!n.isRead&&isNotifVisible(n)).length;
 a.innerHTML=`<aside class="side ${S.open?'open':''}"><div class="logo"><i></i><div><b>ORVIA</b><small>${esc(ROLES[S.role])}</small></div></div><nav class="nav">${nav.map(pg=>(pg==='tasks'?'<div class="nl" style="margin:18px 0 6px">Execution &amp; Review</div>':'')+`<button class="${S.page===pg?'on':''}"${S.page===pg?' aria-current="page"':''} onclick="go('${pg}')">${ic(N[pg][1])}${N[pg][0]}</button>`).join('')}</nav>
 <div class="sf"><div class="me">${avatarHtml(p.fullName,p.photo)}<div style="min-width:0;flex:1"><b>${esc(p.fullName)}</b><div class="mute" style="font-size:12px">${esc(p.title)}</div></div><button type="button" class="btn sm t" onclick="logout()" title="Log out" aria-label="Log out" style="width:34px;height:34px;padding:0;justify-content:center;flex-shrink:0;border-radius:10px">${ic('logout')}</button></div></div></aside>
@@ -7754,13 +7789,16 @@ function applyResetHash(){
 function handleRoutePopState(){
  const p=(window.location.pathname||'/').replace(/\/+$/,'')||'/';
  if(p==='/'){S.auth='landing';S.err={};render();return}
- if(p==='/login'){
-  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true);render();return}
-  S.auth='login';S.err={};render();return;
+ if(p==='/portal'||p==='/portal/login'){
+  S.portalMode='portal';
+  if(S.authed&&S.role==='client'){S.auth='login';syncRoutePath('/portal',true);render();return}
+  S.auth='login';S.err={};syncRoutePath('/portal/login',true);render();return;
  }
- if(p==='/dashboard'){
-  if(!S.authed){S.auth='login';S.err={};syncRoutePath('/login',true);render();return}
-  S.auth='login';render();return;
+ if(p==='/system'||p==='/system/login'||p==='/dashboard'||p==='/login'){
+  S.portalMode='system';
+  if(S.authed&&S.role&&S.role!=='client'){S.auth='login';syncRoutePath('/system',true);render();return}
+  if(S.authed&&S.role==='client'){S.portalMode='portal';S.auth='login';syncRoutePath('/portal',true);render();return}
+  S.auth='login';S.err={};syncRoutePath('/system/login',true);render();return;
  }
  leaveDet();
 }
@@ -7768,14 +7806,17 @@ function applyInitialRoute(){
  if(window.location.hash.startsWith('#reset')){applyResetHash();return}
  const p=(window.location.pathname||'/').replace(/\/+$/,'')||'/';
  const h=(window.location.hash||'').toLowerCase();
- if(p==='/login'||h==='#login'||h==='#signin'){
-  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true)}
-  else{S.auth='login';syncRoutePath('/login',true)}
+ if(p==='/portal'||p==='/portal/login'||h==='#portal'){
+  S.portalMode='portal';
+  if(S.authed&&S.role==='client'){S.auth='login';syncRoutePath('/portal',true)}
+  else{S.auth='login';syncRoutePath('/portal/login',true)}
   return;
  }
- if(p==='/dashboard'||h==='#dashboard'){
-  if(S.authed){S.auth='login';syncRoutePath('/dashboard',true)}
-  else{S.auth='login';syncRoutePath('/login',true)}
+ if(p==='/system'||p==='/system/login'||p==='/login'||p==='/dashboard'||h==='#login'||h==='#signin'||h==='#dashboard'||h==='#system'){
+  S.portalMode='system';
+  if(S.authed&&S.role&&S.role!=='client'){S.auth='login';syncRoutePath('/system',true)}
+  else if(S.authed&&S.role==='client'){S.portalMode='portal';S.auth='login';syncRoutePath('/portal',true)}
+  else{S.auth='login';syncRoutePath('/system/login',true)}
   return;
  }
  // Default entry point (/) is the Landing Page.
@@ -7812,4 +7853,4 @@ applyTheme();
 if(restoreSession())bindOrviaListeners();
 applyInitialRoute();
 render();
-Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,goToSystem,syncRoutePath,lpFilterCases,lpOpenCase,lpPickPkg,lpToggleFaq,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,submitTaskDetailEdit,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
+Object.assign(window,{S,D,OB,PLANS,TASKS,TK,T,TX,CATS,OBS,ROLES,ME,MEN,N,NAV,PAGES,CLIENT_BRAND,EMP,BR,PR,ST,TS,TS2,DONE4,STR,REQ,CHANGE_REQS,MR,WRK,STG,SP,LANDING_MSGS,AUTH_LOCKOUT,AUTH_AUDIT,esc,safeUrl,isAllowedPage,onSearch,clearSearch,pickSearchResult,openSearchDD,closeSearchDD,getApiToken,setApiTokens,clearApiTokens,toast,go,setRole,logout,view,render,act,E_del,gen,chg,editProfile,saveProfile,onProfilePhoto,removeProfilePhoto,togPw,openLanding,goToPortal,goToSystem,syncRoutePath,lpFilterCases,lpOpenCase,lpPickPkg,lpToggleFaq,sendLandingContact,doLogin,doForgot,doVerifyOtp,doResendOtp,doResetPassword,updatePwMeter,syncOtpBoxes,onOtpBoxInput,onOtpBoxKey,onOtpBoxPaste,loadMailStatus,saveMailCfg,toggleTheme,closeM,ask,askOk,arch,delB,upS,pvS,dlS,sgo,ensureStrategyFileLoaded,newPlan,newCamp,editCamp,saveEditCamp,delCamp,doDelCamp,newItem,setIt,setTS,newTask,saveTask,editTask,saveEditTask,findTaskById,isTaskAssignee,isValidWorkUrl,openCompleteTaskModal,completeTaskModal,confirmCompleteTask,submitTaskModal,resumeTaskModal,updateTaskLinkModal,submitTaskDetailEdit,saveTaskWorkUpdate,confirmSubmitTask,submitTaskReviewDecision,approveTaskReview,reviewChangesModal,confirmReviewChanges,canReviewTask,attachTaskModal,confirmAttachTask,hydrateFromBackend,roleCh,save,copyCredText,showCredentialsModal,obSelectCategory,obSubmit,obFinish,toggleObMulti,setObBool,saveObDraft,addActivityQGroup,ACTIVITY_QGROUPS,tset,tdet,teamView,teamNew,teamSave,teamEdit,teamUpd,teamDel,teamRm,teamEditAbout,teamSaveAbout,teamEditMem,teamSaveMem,teamEditBr,teamSaveBr,nview,markRead,markAllRead,refreshNotifications,startNotificationPolling,stopNotificationPolling,goTo,openD,itType,itSave,editItem,delItem,doDelItem,delPlan,doDelPlan,editPlan,saveEditPlan,setPlanStatus,newPlanP,assignItemTasks,saveItemTasks,mv,mvAsk,cmt,setLink,pubRec,confirmPubRec,loadItemRevisions,loadItemPublishing,viewRevisionSnapshot,resolveChangeReq,forwardChangeReq,confirmForwardChangeReq,cmv,loadCalendarMonth,reqNew,reqReview,reqOk,confirmReqOk,reqNo,reqTask,reqItem,repUp,repRev,repSave,repAi,repTxt,repOk,repSh,calcMemberPerf,memberPerfDet,startWork,wrkOpen,wrkNew,openSub,subBack,subLink,subFiles,subRm,subDone,wfGo,leaveDet,applyResetHash});
