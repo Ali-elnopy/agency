@@ -11,6 +11,8 @@ async function main() {
     'ADMIN',
     'CLIENT',
     'ACCOUNT_MANAGER',
+    'TEAM_LEADER',
+    'EMPLOYEE',
     'CONTENT_CREATOR',
     'CREATIVE',
   ];
@@ -25,8 +27,10 @@ async function main() {
     });
   }
 
-  // 2. Create and activate the three CREATIVE job titles.
+  // 2. Create and activate the core agency job titles.
   const jobTitles = [
+    'Account Manager',
+    'Content Creator',
     'Graphic Designer',
     'Video Editor',
     'Motion Designer',

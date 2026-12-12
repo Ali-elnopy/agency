@@ -6,6 +6,8 @@ const manageableRoleName = z.enum([
   'ACCOUNT_MANAGER',
   'TEAM_LEADER',
   'EMPLOYEE',
+  'CONTENT_CREATOR',
+  'CREATIVE',
 ]);
 
 const passwordSchema = z

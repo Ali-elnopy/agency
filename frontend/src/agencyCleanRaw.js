@@ -5728,7 +5728,7 @@ const REP_PLATS=['INSTAGRAM','FACEBOOK','TIKTOK','LINKEDIN','YOUTUBE'];
 let MR=[{id:1,brand:CLB,platform:'INSTAGRAM',month:'2026-09',m:{Followers:12400,Reach:42000,Impressions:98000,Engagement:3100,Conversions:210},ai:'Baseline month recorded: Followers 12,400, Reach 42,000, Impressions 98,000, Engagement 3,100, Conversions 210.',ok:true,sh:true},{id:2,brand:CLB,platform:'INSTAGRAM',month:'2026-10',m:{Followers:13650,Reach:51500,Impressions:120400,Engagement:4020,Conversions:265},ai:'Improved vs 2026-09: Followers (+10% to 13,650), Reach (+23% to 51,500), Impressions (+23% to 120,400), Engagement (+30% to 4,020), Conversions (+26% to 265).',ok:true,sh:true}];
 const MET=['Followers','Reach','Impressions','Engagement','Conversions'],pmo=s=>{const[y,m]=s.split('-').map(Number),d=new Date(y,m-2,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const bar=(n,v,t)=>`<div style="display:flex;align-items:center;gap:10px;margin:6px 0"><span style="width:170px;font-size:13px">${esc(n)}</span><div style="flex:1;height:10px;background:var(--line);border-radius:6px;overflow:hidden"><div style="height:100%;width:${t?Math.round(v/t*100):0}%;background:#7c6cf0"></div></div><b style="width:34px;text-align:right">${v}</b></div>`;
-function repUp(f,defBrand){if(!f)return;const r=new FileReader();r.onload=()=>{const txt=String(r.result||'');const sep=txt.includes('\t')?'\t':(txt.includes(';')&&!txt.includes(',')?';':',');const rw=txt.split(/\r?\n/).filter(Boolean).map(l=>l.split(sep).map(x=>x.trim().replace(/^"|"$/g,''))),m={};if(rw.length>=2&&rw[0].length>2)rw[0].forEach((h,k)=>{if(h)m[h]=rw[1][k]??''});else rw.forEach(a=>{if(a.length>=2&&a[0])m[a[0]]=a[1]});repRev(m,defBrand)};r.readAsText(f)}
+function repUp(f,defBrand){if(!f)return;const isXls=/\.(xlsx|xls)$/i.test(f.name||'');const mapRows=rw=>{const clean=rw.map(row=>Array.isArray(row)?row.map(x=>String(x??'').trim().replace(/^"|"$/g,'')):[]).filter(row=>row.some(Boolean));const m={};if(clean.length>=2&&clean[0].length>2)clean[0].forEach((h,k)=>{if(h)m[h]=clean[1][k]??''});else clean.forEach(a=>{if(a.length>=2&&a[0])m[a[0]]=a[1]});return m};const r=new FileReader();if(isXls&&window.__XLSX){r.onload=()=>{try{const wb=window.__XLSX.read(new Uint8Array(r.result),{type:'array'});const sheet=wb.Sheets[wb.SheetNames[0]];const rw=sheet?window.__XLSX.utils.sheet_to_json(sheet,{header:1,raw:false}):[];repRev(mapRows(rw),defBrand)}catch{repRev({},defBrand)}};r.readAsArrayBuffer(f);return}r.onload=()=>{const txt=String(r.result||'');const sep=txt.includes('\t')?'\t':(txt.includes(';')&&!txt.includes(',')?';':',');const rw=txt.split(/\r?\n/).filter(Boolean).map(l=>l.split(sep));repRev(mapRows(rw),defBrand)};r.readAsText(f)}
 function repRev(m,defBrand){const g=k=>{const x=Object.keys(m).find(y=>y.toLowerCase()===k.toLowerCase());return x===undefined?'':m[x]},ex=Object.keys(m).filter(x=>!MET.some(k=>k.toLowerCase()===x.toLowerCase()));
  const brands=myBrands(),selBrand=defBrand&&brands.includes(defBrand)?defBrand:(brands[0]||'');
  modal(`<div class="dlg"><h2>Review the numbers we read</h2><p class="mute" style="margin:0 0 14px">Verify every metric before saving. Missing fields are highlighted — nothing is guessed.</p><div class="pg"><div class="fl"><label>Brand</label><select data-r="brand">${brands.map(b=>`<option value="${esc(b)}" ${b===selBrand?'selected':''}>${esc(b)}</option>`).join('')}</select></div><div class="fl"><label>Platform</label><select data-r="platform">${REP_PLATS.map(p=>`<option value="${p}">${p}</option>`).join('')}</select></div><div class="fl"><label>Month</label><input data-r="month" type="month" value="2026-11"></div>${MET.map(k=>`<div class="fl ${g(k)===''?'bad':''}"><label>${k}</label><input data-r="${k}" type="number" value="${esc(g(k))}">${g(k)===''?'<small>Missing in the file</small>':''}</div>`).join('')}</div>${ex.length?`<p class="mute">Not matched and ignored: ${ex.map(esc).join(', ')}</p>`:''}<div class="ft"><button class="btn" onclick="closeM()">Cancel</button><button class="btn p" onclick="repSave()">Save report</button></div></div>`)}
@@ -6242,7 +6242,7 @@ async function hydrateFromBackend(prefetchedMe){
    !isClient?apiCall('/meta/roles').catch(()=>null):Promise.resolve(null),
    !isClient?apiCall('/meta/job-titles').catch(()=>null):Promise.resolve(null),
    !isClient?apiCall('/teams').catch(()=>null):Promise.resolve(null),
-   !isClient?apiCall('/users').catch(()=>null):Promise.resolve(null),
+   S.role==='admin'?apiCall('/users').catch(()=>null):Promise.resolve(null),
    apiCall('/brands').catch(()=>null),
    apiCall('/platform-accounts').catch(()=>null),
    apiCall('/content-plans').catch(()=>null),
@@ -6941,7 +6941,7 @@ E_del=async function(k,i){
  try{
   if(!targetId&&live){
    if(k==='users'&&row.email){
-    const usersRes=await apiCall('/users').catch(()=>null);
+    const usersRes=S.role==='admin'?await apiCall('/users').catch(()=>null):null;
     const uList=Array.isArray(usersRes)?usersRes:(usersRes?.users||[]);
     const matched=uList.find(u=>String(u.email||'').trim().toLowerCase()===String(row.email).trim().toLowerCase());
     if(matched?.id)targetId=matched.id;
