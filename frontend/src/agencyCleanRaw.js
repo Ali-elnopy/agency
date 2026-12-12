@@ -1473,7 +1473,6 @@ function landingView(){
     <a class="lk" href="#lp-packages" style="text-decoration:none;color:var(--mute)">Packages</a>
     <a class="lk" href="#lp-faq" style="text-decoration:none;color:var(--mute)">FAQ</a>
     <a class="lk" href="#lp-contact" style="text-decoration:none;color:var(--mute)">Contact</a>
-    <button type="button" class="btn sm" onclick="goToSystem()">Agency Staff Login →</button>
    </div>
   </footer>
   <button type="button" class="lp-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})" aria-label="Back to top" title="Back to top">↑</button>
