@@ -178,7 +178,7 @@ html[data-theme='dark'] body{background:var(--canvas);color:var(--ink)}
 [data-theme='dark'] .fl input:not([type="checkbox"]):not([type="radio"]),[data-theme='dark'] .fl select,[data-theme='dark'] .fl textarea,[data-theme='dark'] .otp-input,[data-theme='dark'] .otp-box{background:#17171C}
 [data-theme='dark'] .pw-btn{color:#A6A5AE}
 [data-theme='dark'] .pw-btn:hover{background:var(--mist);color:var(--ink)}
-[data-theme='dark'] [data-highlight="overdue"],[data-theme='dark'] [data-highlight="needs-changes"]{background:var(--eb)!important;color:var(--ink)}
+[data-theme='dark'] .tb2 select,[data-theme='dark'] select,[data-theme='dark'] select option{background:#17171C!important;color:var(--ink)!important;border-color:var(--line)!important}
 [data-theme='dark'] [data-changes-callout]{background:rgba(240,154,139,.12)!important;border-color:var(--et)!important;color:var(--et)!important}
 [data-theme='dark'] .rd{background:var(--eb);border-color:var(--peach);color:var(--ink)}
 [data-theme='dark'] .ck label:has(input:checked){background:var(--lilac);border-color:#8B7FE8;color:var(--ink)}
