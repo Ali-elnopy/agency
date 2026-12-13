@@ -237,15 +237,15 @@ html[data-theme='dark'] body{background:var(--canvas);color:var(--ink)}
 .plat-items-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 10px;font-size:14px}
 .plat-assign-summary{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35;white-space:nowrap}
 .tasks-table{width:100%;border-collapse:collapse}
-.tasks-table th,.tasks-table td{padding:14px 12px;vertical-align:middle}
-.tasks-table td:first-child{min-width:165px;max-width:230px;word-break:break-word}
+.tasks-table th,.tasks-table td{padding:11px 8px;vertical-align:middle;font-size:13px}
+.tasks-table td:first-child{min-width:130px;max-width:190px;word-break:break-word}
 .tasks-table .tag,.tasks-table .pill,.tasks-table .mono{white-space:nowrap}
-.ctx-path{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;min-width:210px;max-width:280px;font-size:12px;line-height:1.45;color:var(--mute)}
+.ctx-path{display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px;min-width:140px;max-width:205px;font-size:11.5px;line-height:1.4;color:var(--mute)}
 .ctx-path .lk{text-decoration:none;color:var(--ink);font-weight:500}
 .ctx-path .lk:hover{text-decoration:underline;color:#6B5FC7}
 [data-theme='dark'] .ctx-path .lk:hover{color:#D5CEFF}
-.tasks-table .ra{flex-wrap:nowrap;justify-content:flex-end;gap:6px;white-space:nowrap}
-.tasks-table .btn.sm{height:28px;padding:0 10px;font-size:12px}
+.tasks-table .ra{flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:185px}
+.tasks-table .btn.sm{height:26px;padding:0 8px;font-size:11.5px}
 .note.er{background:var(--eb);color:var(--et)}
 @media(max-width:860px){.g2{grid-template-columns:1fr!important}.search{min-width:0;max-width:none}}
 @media(max-width:600px){.ov{padding:12px}.dlg{padding:20px 16px}.ft{flex-wrap:wrap}.bh{padding:16px;align-items:flex-start}.bh>div:nth-child(2){flex:1 1 160px!important;min-width:0!important;word-break:break-word}.bh>div:nth-child(3){width:100%}.obh{flex-direction:column;align-items:stretch;gap:10px}.obh>div{text-align:left!important;max-width:100%}.obh .pbar{width:100%!important;max-width:100%}.cards{grid-template-columns:1fr}}
