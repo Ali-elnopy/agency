@@ -244,8 +244,8 @@ html[data-theme='dark'] body{background:var(--canvas);color:var(--ink)}
 .ctx-path .lk{text-decoration:none;color:var(--ink);font-weight:500}
 .ctx-path .lk:hover{text-decoration:underline;color:#6B5FC7}
 [data-theme='dark'] .ctx-path .lk:hover{color:#D5CEFF}
-.tasks-table .ra{flex-wrap:wrap;justify-content:flex-end;gap:4px;max-width:185px}
-.tasks-table .btn.sm{height:26px;padding:0 8px;font-size:11.5px}
+.tasks-table .ra{flex-wrap:nowrap;justify-content:flex-end;gap:6px;white-space:nowrap}
+.tasks-table .btn.sm{height:28px;padding:0 10px;font-size:12px}
 .note.er{background:var(--eb);color:var(--et)}
 @media(max-width:860px){.g2{grid-template-columns:1fr!important}.search{min-width:0;max-width:none}}
 @media(max-width:600px){.ov{padding:12px}.dlg{padding:20px 16px}.ft{flex-wrap:wrap}.bh{padding:16px;align-items:flex-start}.bh>div:nth-child(2){flex:1 1 160px!important;min-width:0!important;word-break:break-word}.bh>div:nth-child(3){width:100%}.obh{flex-direction:column;align-items:stretch;gap:10px}.obh>div{text-align:left!important;max-width:100%}.obh .pbar{width:100%!important;max-width:100%}.cards{grid-template-columns:1fr}}
